@@ -45,7 +45,8 @@ export const LAND: Pad[] = [
   { id: 'block', action: 'aim', icon: 'block', label: 'Block', x: 80, y: 206, d: 60, hold: true },
   { id: 'reload', action: 'reload', icon: 'reload', label: 'Reload', x: 272, y: 150, d: 52 },
   { id: 'pistol', action: 'weapon2', icon: 'pistol', label: 'Pistol', x: 250, y: 240, d: 52 },
-  { id: 'bomb', action: 'throw', icon: 'bomb', label: 'Bomb', x: 156, y: 262, d: 50, hold: true },
+  { id: 'bomb', action: 'throw', icon: 'bomb', label: 'Grenade', x: 156, y: 262, d: 50, hold: true },
+  { id: 'longgun', action: 'weapon3', icon: 'pistol', label: 'Musket', x: 330, y: 214, d: 52 },
 ];
 export const SEA: Pad[] = [
   { id: 'fireRight', action: 'fireRight', icon: 'cannon', label: 'Starboard', x: 84, y: 88, d: 80 },
@@ -82,7 +83,12 @@ function Controls({ mode }: { mode: Mode }) {
   const ammo = useHud((s) => s.ship.ammo);
   const anchored = useHud((s) => s.ship.anchored);
   const weapon = useHud((s) => s.player.weapon);
-  const pads = mode === 'sea' ? SEA : LAND;
+  const owned = useHud((s) => s.player.weapons);
+  const hasGrenades = useHud((s) => s.player.grenade !== undefined);
+  const longGun = owned?.find((w) => w === 'musket' || w === 'blunderbuss');
+  // Only the weapons the captain owns get a button.
+  const pads = mode === 'sea' ? SEA : LAND.filter((p) => (p.id !== 'longgun' || longGun) && (p.id !== 'bomb' || hasGrenades))
+    .map((p) => (p.id === 'longgun' && longGun === 'blunderbuss' && !owned?.includes('musket') ? { ...p, label: 'Blunderbuss' } : p));
   const uRef = useRef(u);
   uRef.current = u;
 

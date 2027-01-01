@@ -47,6 +47,8 @@ const _fp = new THREE.Vector3();
 const _c = new THREE.Color();
 
 export class Naval implements Tickable {
+  /** How the player's ship shows on the map: 'ship' while the captain is ashore (his own marker is the player then). */
+  playerMarker: 'player' | 'ship' = 'player';
   readonly ships: Ship[] = [];
   player: Ship | null = null;
   readonly camera: ShipCamera;
@@ -308,7 +310,7 @@ export class Naval implements Tickable {
     }
     const keep = hud.get().markers.filter((m) => !m.id.startsWith(MARKER));
     const mine: MapMarker[] = this.ships.filter((s) => !s.sunk).map((s) => ({
-      id: `${MARKER}${s.id}`, kind: s === p ? 'player' : s.faction === 'merchant' ? 'merchant' : s.faction === 'player' ? 'ship' : 'enemyShip',
+      id: `${MARKER}${s.id}`, kind: s === p ? this.playerMarker : s.faction === 'merchant' ? 'merchant' : s.faction === 'player' ? 'ship' : 'enemyShip',
       x: s.position.x, z: s.position.z, heading: s.heading, label: s === p ? p.name : SHIPS[s.cls].name,
     }));
     hud.set({
