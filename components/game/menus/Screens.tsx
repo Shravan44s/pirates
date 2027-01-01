@@ -1,5 +1,6 @@
 'use client';
 
+import { CoopButton } from '@/components/lobby/CoopButton';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -101,13 +102,19 @@ export function TitleScreen({ onGuide }: { onGuide: () => void }) {
             ))}
           </ul>
           <div className="mt-[min(4vh,30px)] short:mt-2">
-            <MenuList
-              items={[
-                ...(hasSave ? [{ id: 'continue', label: 'Continue', onSelect: () => commands.emit({ type: 'start' }) }] : []),
-                { id: 'new', label: hasSave ? 'New game' : 'Set sail', onSelect: () => commands.emit({ type: hasSave ? 'newGame' : 'start' }) },
-                { id: 'settings', label: 'Settings', onSelect: () => openMenu('settings') },
-                { id: 'guide', label: 'All controls', onSelect: onGuide },
-              ]}
+            {/* Play with friends opens the co-op lobby (and opens by itself for an invite link, /play?room=CODE). */}
+            <CoopButton
+              render={(openCoop, coopLabel) => (
+                <MenuList
+                  items={[
+                    ...(hasSave ? [{ id: 'continue', label: 'Continue', onSelect: () => commands.emit({ type: 'start' }) }] : []),
+                    { id: 'new', label: hasSave ? 'New game' : 'Set sail', onSelect: () => commands.emit({ type: hasSave ? 'newGame' : 'start' }) },
+                    { id: 'coop', label: coopLabel, onSelect: openCoop },
+                    { id: 'settings', label: 'Settings', onSelect: () => openMenu('settings') },
+                    { id: 'guide', label: 'All controls', onSelect: onGuide },
+                  ]}
+                />
+              )}
             />
           </div>
         </div>

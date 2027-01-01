@@ -27,7 +27,7 @@ export function CoopHud() {
   const coop = useHud((s) => s.coop);
   if (!coop || coop.phase !== 'playing' || coop.players.length < 1) return null;
   return (
-    <div className="pointer-events-none absolute left-[max(12px,var(--sa-l))] top-[calc(max(12px,var(--sa-t))+96px*var(--hud-z,1))] z-20 w-[calc(190px*var(--hud-z,1))] space-y-1.5" aria-label="Your crew">
+    <div className="pointer-events-none absolute right-[max(12px,var(--sa-r))] top-[calc(max(12px,var(--sa-t))+152px*var(--hud-z,1))] z-20 w-[calc(190px*var(--hud-z,1))] space-y-1.5" aria-label="Your crew">
       <div className="flex items-center justify-between px-1 text-[10px] uppercase tracking-[0.2em] text-parchment/55">
         <span>Crew · {coop.code}</span>
         <PingBars ping={coop.ping} />

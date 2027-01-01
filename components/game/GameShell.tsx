@@ -7,6 +7,7 @@ import { TouchControls } from '@/components/touch/TouchControls';
 import { IosGuide } from '@/components/view/IosGuide';
 import { coarse, full, view, wantsTurn } from '@/components/view/fullscreen';
 import { Hud } from './hud/Hud';
+import { CoopHud } from '@/components/lobby/CoopHud';
 import { MapMenu } from './menus/MapMenu';
 import { OperationsMenu } from './menus/Operations';
 import { CaptainMenu, PauseMenu, SettingsMenu } from './menus/Pause';
@@ -119,6 +120,7 @@ export default function GameShell() {
       {mock ? <MockBackdrop /> : <canvas ref={canvas} className="absolute inset-0 block h-full w-full touch-none" />}
 
       {playing && <Hud />}
+      {playing && <CoopHud />}
       {playing && <TouchControls />}
 
       <AnimatePresence>

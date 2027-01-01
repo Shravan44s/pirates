@@ -13,6 +13,7 @@ import type { Islands } from '../world/islands';
 import type { Naval } from '../sea/naval';
 import type { Ship } from '../sea/ship';
 import type { Land } from '../land/land';
+import type { Coop } from '../net/coop';
 import { cloud, type RunInfo } from './cloud';
 import { commands, hud, type Command, type MapMarker, type Operation, type Quest } from '../ui-bridge/store';
 import { ACTS, AMMO, ISLANDS, LOOT, RANKS, SHIPS, TASK_REWARDS, XP, rankOf, type AmmoId, type ShipClass, type TaskKind, type UpgradeTrack } from '../story/data';
@@ -29,6 +30,8 @@ export interface World {
   islands: Islands;
   naval: Naval;
   land: Land;
+  /** Co-op rooms (absent in benches). */
+  coop?: Coop;
 }
 
 type Mode = 'title' | 'sea' | 'land' | 'port' | 'dead';
@@ -84,6 +87,16 @@ export class Game implements Tickable {
       if (this.p.active && (!g || (g.kind === 'pirate') === (kind === 'rival'))) this.p.active.killed++;
       this.checkOp();
     };
+    const coop = this.w.coop;
+    if (coop) {
+      coop.onStart = (spot, slot) => this.startCoop(spot, slot);
+      coop.onEnemyKilled = (_kind, byMe) => {
+        if (byMe) { this.p.stats.kills++; this.gainXp(XP.kill); }
+        if (this.p.active) this.p.active.killed++;
+        this.checkOp();
+      };
+      coop.onHostChanged = (host) => { if (host) { this.fleetSpawned = false; this.guardsSpawned = false; } };
+    }
     land.onHazard = (h) => {
       const hz = { kind: 'trap' as const, text: h.text };
       hud.set({ hazard: hz });
@@ -147,7 +160,7 @@ export class Game implements Tickable {
     this.tickWeather(dt);
     this.tickOperation();
     for (const sh of this.w.naval.ships) {
-      if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
+      if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && (this.w.coop?.earnsCredit(sh) ?? true)) { this.doomed.add(sh); void this.onSinking(sh); }
     }
 
     this.hudT -= dt;
@@ -167,6 +180,16 @@ export class Game implements Tickable {
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
     if (m === 'port') { audio.music('port'); audio.setAmbience({ sea: 0.6, wind: 0.3, ship: 0.3, jungle: 0, crowd: 0.9 }); }
+  }
+
+  /** The crew set sail together: start next to the host (each captain keeps their own ship, progress and wallet). */
+  private startCoop(spot: { x: number; z: number }, slot: number) {
+    if (this.mode !== 'title') return;
+    this.transition(() => {
+      this.p.ship = { ...this.p.ship, x: spot.x + 60 * slot, z: spot.z + 40 * slot };
+      this.startPlaying();
+      this.placeShip(new THREE.Vector3(this.p.ship.x, 0, this.p.ship.z), this.p.ship.heading);
+    });
   }
 
   private startPlaying() {
@@ -217,7 +240,7 @@ export class Game implements Tickable {
       this.guardsSpawned = false;
       // There is always a fight going on ashore: the operation's defenders, or Armada men and rivals at each other's throats.
       const opHere = this.op && this.op.island === island.id ? this.op : null;
-      if (!island.port) { this.startBattle(island, opHere); this.guardsSpawned = true; }
+      if (!island.port && (this.w.coop?.canSpawnWorld() ?? true)) { this.startBattle(island, opHere); this.guardsSpawned = true; }
       else land.spawnCrew(2, 1 + Math.floor((up?.crew ?? 0) / 2));
       this.p.island = island.id;
       this.setMode('land');
@@ -400,6 +423,7 @@ export class Game implements Tickable {
     const r = await cloud.startRun(op.id, op.island);
     if (!r.ok || !r.run) { hud.toast(r.status === 'offline' ? 'Offline: try again in a moment' : 'Cannot start that now', 'warn'); return; }
     this.p.active = { id: op.id, run: r.run.id, found: [], sunk: 0, killed: 0 };
+    this.w.coop?.setOperation(op.id);
     this.begin(op, r.run);
     hud.set({ menu: null });
     this.w.engine.paused = false;
@@ -466,7 +490,8 @@ export class Game implements Tickable {
     const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
     if (!me) return;
     const d = Math.hypot(me.x - isl.center.x, me.z - isl.center.z);
-    if (!this.fleetSpawned && op.fleet && d < isl.radius + 900) {
+    const coop = this.w.coop, world = coop?.canSpawnWorld() ?? true;
+    if (!this.fleetSpawned && op.fleet && world && (d < isl.radius + 900 || coop?.partyNear(isl.center.x, isl.center.z, isl.radius + 900))) {
       this.fleetSpawned = true;
       const rng = new Rng(`${op.id}:fleet`);
       op.fleet.forEach((f, i) => {
@@ -476,13 +501,15 @@ export class Game implements Tickable {
         const s = this.w.naval.spawn(f.cls, f.faction, pos, a + Math.PI / 2, f.level);
         if (f.name) s.name = f.name;
         this.opShips.add(s);
+        coop?.markOpShip(s);
       });
       hud.toast(op.kind === 'convoy' ? 'The convoy is in sight!' : 'Sails on the horizon!', 'warn');
       this.w.audio.play('drum_alert');
       this.combatT = 30;
       this.w.audio.music('battle');
     }
-    if (!this.guardsSpawned && op.guards && this.mode === 'land' && this.landing?.island.id === isl.id) {
+    const partyAshore = !!coop && isl.camps.some((c) => coop.partyNear(c.x, c.z, 120));
+    if (!this.guardsSpawned && op.guards && world && ((this.mode === 'land' && this.landing?.island.id === isl.id) || partyAshore)) {
       this.guardsSpawned = true;
       this.w.land.clearEnemies();
       this.startBattle(isl, op);
@@ -530,6 +557,7 @@ export class Game implements Tickable {
     } else hud.toast(r.reason === 'too-fast' ? 'The crew is still counting the last chest' : 'Someone got here first...', 'warn');
     a.found.push(siteId);
     this.p.dug.push(siteId);
+    this.w.coop?.dug(siteId);
     this.p.stats.digs++;
     this.gainXp(XP.dig);
     this.w.islands.setDug?.(siteId);
@@ -543,7 +571,7 @@ export class Game implements Tickable {
     this.p.stats.sunk++;
     this.gainXp(XP.sink);
     this.combatT = 12;
-    if (this.opShips.has(s) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
+    if ((this.opShips.has(s) || this.w.coop?.isOpShip(s)) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
     await this.reward(s);
     this.checkOp();
   }
@@ -612,6 +640,7 @@ export class Game implements Tickable {
     this.op = null;
     this.digMap.clear();
     this.completing = false;
+    this.w.coop?.setOperation(null);
     this.w.audio.music('victory');
     this.w.audio.play('crowd_cheer');
     this.w.post.flash(new THREE.Color(1, 0.85, 0.5), 0.35);
@@ -870,6 +899,7 @@ export class Game implements Tickable {
         if (this.mode === 'dead') this.respawn();
         break;
       case 'quitToTitle':
+        this.w.coop?.leave();
         await this.save(true);
         location.reload();
         break;

@@ -9,6 +9,10 @@ import { Islands } from './world/islands';
 import { Naval } from './sea/naval';
 import { Land } from './land/land';
 import { Game } from './game/game';
+import { Coop } from './net/coop';
+import { LocalTransport, SupabaseTransport } from './net/transport';
+import { cloud } from './game/cloud';
+import { getBrowserClient } from '../../lib/supabase/client';
 import { bridge, commands, hud } from './ui-bridge/store';
 
 const step = (progress: number, label: string) => hud.set({ loading: { progress, label } });
@@ -35,16 +39,22 @@ export async function boot(canvas: HTMLCanvasElement) {
   step(0.45, 'Rigging the fleet');
   const naval = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands }));
   const land = engine.add(new Land({ engine, env, vfx, audio, islands, ocean }));
+  // Co-op: rooms over Supabase Realtime in the site, or between tabs of this browser without it.
+  const coop = engine.add(new Coop({
+    transport: () => { const c = getBrowserClient(); return c ? new SupabaseTransport(c) : new LocalTransport(); },
+    name: () => cloud.state.profile.captainName || 'Captain',
+  }));
+  coop.attach({ engine, islands, land, naval });
   await land.load((p) => step(0.45 + p * 0.4, 'Mustering the crew'));
 
   step(0.9, 'Reading the charts');
   const post = engine.add(new Post(engine));
-  const game = new Game({ engine, env, post, audio, islands, naval, land });
+  const game = new Game({ engine, env, post, audio, islands, naval, land, coop });
   engine.add(game);
   await game.init();
   engine.start();
   // Test handle for automated play-throughs (development builds only).
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __game: { game, engine, naval, land, islands, env, hud, commands } });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __game: { game, engine, naval, land, islands, env, hud, commands, coop } });
 
   return () => {
     game.dispose();
