@@ -9,7 +9,7 @@ import type { Action, Input } from '../core/input';
 import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
 
 export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
-export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain' | 'treasure';
+export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain' | 'treasure' | 'quests' | 'board';
 export type Ammo = 'round' | 'chain' | 'grape' | 'fire';
 export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel';
 
@@ -108,6 +108,38 @@ export interface HudState {
   hint?: { text: string; actions?: Action[] } | null;
   /** Cutscene caption (big cinematic title card), e.g. { title: 'Fort Sovereign', sub: 'The Armada’s pride' }. */
   caption?: { title: string; sub?: string } | null;
+  /** The quest log: the main chapter first, then accepted side tasks. Menu 'quests' shows it; the HUD shows the tracked one. */
+  quests?: Quest[];
+  /** Id of the quest whose next step and waypoint the HUD shows. */
+  tracked?: string | null;
+  /** The job board of the port the player is in (menu 'board'). Accept with { type: 'acceptQuest', id }. */
+  board?: Quest[];
+  /** Captain rank: 1..20, its title, XP now and at the next rank, and what the next rank gives. */
+  rank?: { rank: number; title: string; xp: number; from: number; next: number | null; reward: string };
+  /** The chapter (act) the story is in. */
+  chapter?: { n: number; title: string; sub: string };
+  /** A hazard warning banner: reefs, storm, fort guns, trap, timer. `timer` in seconds left, when it is a timed escape. */
+  hazard?: { kind: 'reef' | 'storm' | 'fort' | 'trap' | 'rival' | 'escape'; text: string; timer?: number } | null;
+  /** A rank-up or chapter card the HUD celebrates once (cleared by the game after a few seconds). */
+  celebrate?: { kind: 'rank' | 'chapter' | 'quest'; title: string; sub?: string; reward?: { gold: number; jewels: number; diamonds: number; xp: number } } | null;
+}
+
+/** One quest or task as the HUD shows it. */
+export interface Quest {
+  id: string;
+  kind: 'story' | 'bounty' | 'rescue' | 'delivery' | 'fragments' | 'legend' | 'daily';
+  title: string;
+  /** One line about it (who asks, why). */
+  blurb: string;
+  /** The next thing to do, as a short imperative: "Sail to Ashfall", "Dig up the chest (2 left)". */
+  next: string;
+  /** Where to go, for the waypoint and the map. */
+  target?: { x: number; z: number; label: string } | null;
+  progress?: { done: number; of: number } | null;
+  reward: { gold: number; jewels: number; diamonds: number; xp: number };
+  /** 1 (easy) .. 5. */
+  danger: number;
+  state: 'offered' | 'active' | 'done';
 }
 
 export const initialHud: HudState = {
@@ -170,7 +202,10 @@ export type Command =
   | { type: 'respawn' }
   | { type: 'buyAmmo'; ammo: Ammo }
   | { type: 'selectShip'; id: string }
-  | { type: 'skipCutscene' };
+  | { type: 'skipCutscene' }
+  | { type: 'acceptQuest'; id: string }
+  | { type: 'trackQuest'; id: string }
+  | { type: 'abandonQuest'; id: string };
 
 type Listener = (c: Command) => void;
 const listeners = new Set<Listener>();

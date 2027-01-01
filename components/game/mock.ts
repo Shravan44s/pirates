@@ -49,7 +49,7 @@ function sample(): Partial<HudState> {
     fade: 0,
     cinematic: false,
     stats: { fps: 60, backend: 'WebGPU', tier: 'high' },
-    owned: { ships: ['sloop', 'brigantine'], ship: 'brigantine', upgrades: { hull: 2, sails: 1, cannons: 3, crew: 1, blade: 2, pistol: 0, vitality: 1 }, ammo: ['round', 'chain'] },
+    owned: { ships: ['sloop', 'brigantine'], ship: 'brigantine', upgrades: { hull: 2, sails: 1, cannons: 3, crew: 1, blade: 2, pistol: 0, vitality: 1, musket: 1, blunderbuss: 0, grenades: 0, cargo: 0, figurehead: 0, gear: 0 }, ammo: ['round', 'chain'] },
     operations: OPS,
     captain: {
       name: 'Anne Marlowe',
