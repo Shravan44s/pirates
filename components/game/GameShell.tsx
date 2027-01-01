@@ -12,9 +12,10 @@ import { OperationsMenu } from './menus/Operations';
 import { CaptainMenu, PauseMenu, SettingsMenu } from './menus/Pause';
 import { CinemaLayer, DeadScreen, GuideOverlay, LoadingScreen, TitleScreen } from './menus/Screens';
 import { ShipyardMenu } from './menus/Shipyard';
+import { BoardMenu, QuestsMenu, TreasureMapMenu } from './menus/Quests';
 import { DevToolbar, MockBackdrop } from './DevToolbar';
 import { initSettings } from './settings';
-import { useHud } from './useHud';
+import { resume, useHud } from './useHud';
 
 /**
  * The game page: the engine's canvas, and the whole interface over it (HUD, menus, touch controls, full screen).
@@ -87,6 +88,30 @@ export default function GameShell() {
     };
   }, []);
 
+  // Ashore with a treasure map, the map key opens the treasure map first (the sea chart is one button away).
+  const prevMenu = useRef(menu);
+  useEffect(() => {
+    const from = prevMenu.current;
+    prevMenu.current = menu;
+    const s = hud.get();
+    if (menu === 'map' && from === null && s.mode === 'land' && s.treasureMap && !s.treasureMap.found) hud.set({ menu: 'treasure' });
+  }, [menu]);
+
+  // J (the game opens the quest log) and M (the treasure map) also close their screens. Caught first and stopped, so the
+  // game's input does not latch the press and open the screen again the moment it closes.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const m = hud.get().menu;
+      if ((e.code === 'KeyJ' && m === 'quests') || (e.code === 'KeyM' && m === 'treasure')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) resume();
+      }
+    };
+    addEventListener('keydown', key, true);
+    return () => removeEventListener('keydown', key, true);
+  }, []);
+
   const playing = mode === 'sea' || mode === 'land' || mode === 'boarding' || mode === 'port' || mode === 'cutscene';
 
   return (
@@ -109,6 +134,9 @@ export default function GameShell() {
         {menu === 'shipyard' && <ShipyardMenu key="shipyard" />}
         {menu === 'operations' && <OperationsMenu key="operations" />}
         {menu === 'captain' && <CaptainMenu key="captain" />}
+        {menu === 'quests' && <QuestsMenu key="quests" />}
+        {menu === 'board' && <BoardMenu key="board" />}
+        {menu === 'treasure' && <TreasureMapMenu key="treasure" />}
       </AnimatePresence>
       <AnimatePresence>
         {guide && <GuideOverlay key="guide" initial={device} onClose={() => setGuide(false)} />}

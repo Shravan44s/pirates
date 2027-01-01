@@ -39,7 +39,7 @@ export function ReachMap() {
                 x={i.x}
                 y={-i.z + i.radius + 120}
                 textAnchor="middle"
-                fontFamily="var(--font-cinzel)"
+                fontFamily="var(--font-fell)"
                 fontWeight="700"
                 fontSize="96"
                 fill="#2b1d0e"
@@ -71,12 +71,12 @@ export function ReachMap() {
               <path d="M0 -190 L 28 -30 L 0 0 Z" fill="#e0c48e" stroke="#6b4a22" strokeWidth="3" />
             </g>
           ))}
-          <text y="-360" textAnchor="middle" fontFamily="var(--font-pirata)" fontSize="120" fill="#3b2812">N</text>
+          <text y="-360" textAnchor="middle" fontFamily="var(--font-fell)" fontSize="120" fill="#3b2812">N</text>
         </g>
         {/* cartouche */}
         <g transform={`translate(${WORLD.minX + 160} ${-WORLD.maxZ + 260})`}>
-          <text fontFamily="var(--font-pirata)" fontSize="230" fill="#2b1d0e">The Gilded Reach</text>
-          <text y="120" fontFamily="var(--font-cinzel)" fontSize="70" letterSpacing="14" fill="#5a4020">EIGHT ISLANDS · ONE CROWN</text>
+          <text fontFamily="var(--font-fell)" fontSize="230" fill="#2b1d0e">The Gilded Reach</text>
+          <text y="120" fontFamily="var(--font-fell)" fontSize="70" letterSpacing="14" fill="#5a4020">EIGHT ISLANDS · ONE CROWN</text>
         </g>
       </svg>
     </div>

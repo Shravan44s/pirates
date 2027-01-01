@@ -1,26 +1,36 @@
 /**
- * Everything on foot, behind one Tickable: the captain, the crew who follow, the enemies on the island, combat, digging
- * up treasure and the third-person camera. The game flow loads it once, then spawns the player at a landing and enemies
- * at camps, and listens to the callbacks.
+ * Everything on foot, behind one Tickable: the captain, the crew who follow, everyone else on the island, combat, guns,
+ * battles, treasure hunts, digging and the third-person camera. The game flow loads it once, then spawns the player at
+ * a landing and fighters at camps, and listens to the callbacks.
  *
  *   const land = engine.add(new Land({ engine, env, vfx, audio, islands, ocean }));
  *   await land.load();
- *   land.spawnPlayer(landing.pos, yaw);
+ *   land.spawnPlayer(landing.pos, yaw, { upgrades });
  *   land.spawnCrew(2);
- *   land.spawnEnemies(camp, 4, 'marine', island.danger);
- *   land.dig.begin(site);
+ *   const battle = land.startSkirmish(camp, { marines: 6, rivals: 4, crew: 3, level: island.danger });
+ *   land.hunt.start({ site, island, title: 'The Gull's Rest hoard' });   // or land.dig.begin(site) for a marked spot
  */
 import * as THREE from 'three/webgpu';
-import type { AudioAPI, EnvironmentAPI, IslandsAPI, OceanAPI, Tickable, VfxAPI } from '../core/types';
+import type { AudioAPI, EnvironmentAPI, IslandInfo, IslandsAPI, OceanAPI, Tickable, VfxAPI } from '../core/types';
 import type { Engine } from '../core/engine';
 import { hud } from '../ui-bridge/store';
 import { loadCharacterAssets, type CharacterAssets } from './assets';
 import { Character, type GroundFn } from './character';
 import { CombatWorld } from './combat';
 import { Dig, type Prompt } from './dig';
-import { Squad, type Npc, type NpcKind } from './enemies';
-import { Player } from './player';
+import type { Npc, NpcKind } from './enemies';
+import { GunProps, isLongGun, musketMuzzle } from './guns';
+import { Hunt } from './hunt';
+import { CombatMarks, SIDE_COLOR } from './marks';
+import { Player, type PlayerUpgrades } from './player';
+import { Skirmish, type SkirmishOptions } from './skirmish';
+import { Squad } from './squad';
+import { Traps, type Hazard } from './traps';
 import { dress, template, type Variant } from './variants';
+
+export type { SkirmishOptions } from './skirmish';
+export type { HuntOptions } from './hunt';
+export type { Hazard, TrapKind } from './traps';
 
 export interface LandOptions {
   engine: Engine;
@@ -36,26 +46,41 @@ export interface LandOptions {
 export interface PlayerLook {
   variant?: 'captain' | 'captainF';
   seed?: number | string;
-  /** Upgrade levels 0..5 (see story/data UPGRADES). */
-  upgrades?: { blade?: number; pistol?: number; vitality?: number };
+  /** Upgrade levels 0..5 (see story/data UPGRADES); musket, blunderbuss and grenades at 0 are not owned. */
+  upgrades?: PlayerUpgrades;
 }
+
+const GLINT = { light: new THREE.Color(1, 0.82, 0.35), heavy: new THREE.Color(1, 0.12, 0.06), shot: new THREE.Color(1, 0.55, 0.2) };
+const GOLD = new THREE.Color(1, 0.78, 0.22), TRACER = new THREE.Color(1, 0.75, 0.4);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export class Land implements Tickable {
   player: Player | null = null;
   dig!: Dig;
+  hunt!: Hunt;
   onPlayerDeath: (() => void) | null = null;
   onEnemyKilled: ((kind: NpcKind) => void) | null = null;
   onChestOpened: ((siteId: string) => void) | null = null;
   onCarryChanged: ((carrying: boolean) => void) | null = null;
+  /** A trap went off on the captain (pit, rolling barrel, bridge): the game flow shows hud.hazard. */
+  onHazard: ((h: Hazard) => void) | null = null;
+  /** The battles started with startSkirmish() that are still on. */
+  readonly skirmishes: Skirmish[] = [];
 
   private assets: CharacterAssets | null = null;
   private combat!: CombatWorld;
   private squad!: Squad;
+  private marks!: CombatMarks;
+  private props!: GunProps;
+  private traps!: Traps;
   private readonly ground: GroundFn;
   private readonly water: (x: number, z: number) => number;
   private cameraActive = true;
   private shownPrompt = '';
   private bossShown = '';
+  private cueShown = '';
+  private battleShown = '';
+  private tracers: { a: THREE.Vector3; b: THREE.Vector3; t: number }[] = [];
 
   constructor(private o: LandOptions) {
     this.ground = (x, z) => o.islands.groundHeight(x, z);
@@ -72,12 +97,35 @@ export class Land implements Tickable {
     this.assets = assets;
     const { engine, vfx, audio } = this.o;
     this.combat = new CombatWorld({ engine, vfx, audio, ground: this.ground }, assets.prop);
+    this.combat.onShot = (_f, a, b) => { if (this.tracers.length < 32) this.tracers.push({ a: a.clone(), b: b.clone(), t: 0 }); };
     this.squad = new Squad({ engine, combat: this.combat, ground: this.ground, water: this.water, makeChar: (k, s) => this.makeChar(k, s) });
-    this.squad.onKilled = (n: Npc) => this.onEnemyKilled?.(n.kind);
+    this.squad.onKilled = (n) => this.killed(n);
+    this.squad.onVolley = (b) => {
+      const first = [...b.members].find((m) => m.alive);
+      if (first) audio.play('drum_alert', { pos: first.pos, volume: 0.7 });
+    };
+    this.marks = new CombatMarks(engine.scene);
+    this.props = new GunProps(engine.scene, assets.prop);
     this.dig = new Dig({ engine, vfx, audio, islands: this.o.islands, ground: this.ground }, () => this.player, assets.prop, assets.prop);
-    this.dig.onChestOpened = (id) => this.onChestOpened?.(id);
+    this.hunt = new Hunt({ engine, vfx, audio, ground: this.ground, dig: this.dig, player: () => this.player });
+    this.dig.onChestOpened = (id) => { this.hunt.chestOpened(id); this.onChestOpened?.(id); };
     this.dig.onCarryChanged = (on) => this.onCarryChanged?.(on);
+    this.traps = new Traps({
+      scene: engine.scene, physics: engine.physics, vfx, audio, combat: this.combat, ground: this.ground, water: this.water, material: assets.prop,
+      player: () => this.player, onHazard: (h) => this.onHazard?.(h),
+    });
   }
+
+  /**
+   * Hurdles on the island: `n` traps (pit, rolling barrel, rope bridge over a gully where the island has one), seeded,
+   * away from landings, camps and dig sites. Returns their kinds and places. Cleared when the captain leaves.
+   */
+  placeTraps(island: IslandInfo, seed: number | string, n: number) {
+    this.need();
+    return this.traps.place(island, seed, n);
+  }
+
+  clearTraps() { this.traps?.clear(); }
 
   private need() {
     if (!this.assets) throw new Error('Land: call load() first');
@@ -107,12 +155,14 @@ export class Land implements Tickable {
     const p = new Player(char, this.o.engine, this.combat, this.ground, {
       water: this.water,
       onDeath: () => { this.dig.drop(); this.onPlayerDeath?.(); },
-      onShot: () => this.squad.noise(p.pos, 30, p),
+      onShot: () => this.squad.noise(p.pos, 35, p),
     }, at, yaw);
-    if (look.upgrades) p.setUpgrades(look.upgrades);
+    p.setUpgrades(look.upgrades ?? {});
     p.camera.active = this.cameraActive;
+    p.props = this.props;
     this.o.engine.scene.add(char.root);
     this.combat.add(p);
+    this.combat.hero = p;
     this.squad.leader = p;
     this.squad.everyone.push(p);
     this.player = p;
@@ -122,16 +172,22 @@ export class Land implements Tickable {
   despawnPlayer() {
     const p = this.player;
     if (!p) return;
+    this.hunt?.stop();
     this.dig?.cancel();
+    this.traps?.clear();
     this.squad.clear(true);
+    this.endSkirmishes();
     this.combat.remove(p);
+    this.combat.hero = null;
     this.squad.everyone.splice(this.squad.everyone.indexOf(p), 1);
     this.squad.leader = null;
     p.dispose();
     this.player = null;
-    hud.set({ prompt: null, boss: null, aiming: false, cinematic: false });
+    hud.set({ prompt: null, boss: null, aiming: false, cinematic: false, cue: null, battle: null });
     this.shownPrompt = '';
     this.bossShown = '';
+    this.cueShown = '';
+    this.battleShown = '';
   }
 
   /** Friendly sailors who follow the captain and join fights (they get back up after being knocked down). */
@@ -140,20 +196,51 @@ export class Land implements Tickable {
     return this.squad.spawn(this.player.pos, count, 'crew', level);
   }
 
-  /** Enemies around a camp. `level` 1..5 scales health, damage, accuracy and how often they block. */
+  /** Opponents around a camp. `level` 1..5 scales health, damage, accuracy and how often they block. */
   spawnEnemies(center: THREE.Vector3, count: number, kind: Exclude<NpcKind, 'crew'>, level = 1) {
     this.need();
-    return this.squad.spawn(center, count, kind, level);
+    const out = this.squad.spawn(center, count, kind, level);
+    // Marines at a camp stand to their muskets together.
+    const marines = out.filter((n) => n.kind !== 'rival');
+    if (marines.length > 1) this.squad.band('navy', marines);
+    return out;
   }
 
-  /** Removes all enemies (leaving the island). The crew stay with the captain. */
+  /**
+   * A battle already raging around `center`: Armada marines (and an officer) against rival pirates, behind cover,
+   * trading volleys; both sides turn on the captain, whose crew (topped up to `opts.crew`) fight with him. Returns the
+   * battle: set `onFighterKilled(kind, byPlayer)` and `onCleared()`. It ends with clearEnemies() or `battle.end()`.
+   */
+  startSkirmish(center: THREE.Vector3, opts: SkirmishOptions = {}) {
+    this.need();
+    const e = this.o.engine;
+    const s = new Skirmish({
+      squad: this.squad, vfx: this.o.vfx, scene: e.scene, ground: this.ground, water: this.water, physics: e.physics, propMaterial: this.need().prop,
+      player: () => this.player, spawnCrew: (n) => { this.spawnCrew(n, opts.level ?? 1); }, crewCount: () => this.crew.length,
+    }, center, opts, this.player);
+    this.skirmishes.push(s);
+    this.o.audio.music('battle');
+    return s;
+  }
+
+  /** Removes every opponent and battle (leaving the island). The crew stay with the captain. */
   clearEnemies() {
     this.squad?.clear(false);
+    this.endSkirmishes();
     this.bossShown = '';
-    hud.set({ boss: null });
+    this.battleShown = '';
+    hud.set({ boss: null, battle: null, cue: null });
   }
 
-  get enemies(): readonly Npc[] { return this.squad ? this.squad.npcs.filter((n) => n.team === 'foe') : []; }
+  private endSkirmishes() {
+    for (const s of this.skirmishes) s.end();
+    this.skirmishes.length = 0;
+  }
+
+  /** Everyone not on the captain's side (Armada and rival pirates). */
+  get enemies(): readonly Npc[] { return this.squad ? this.squad.npcs.filter((n) => n.team !== 'crew') : []; }
+  /** The captain's crew on land. */
+  get crew(): readonly Npc[] { return this.squad ? this.squad.npcs.filter((n) => n.team === 'crew') : []; }
 
   /** Hands the camera to someone else (the ship, a cutscene) while the player stays in the world. */
   setCameraActive(on: boolean) {
@@ -165,13 +252,22 @@ export class Land implements Tickable {
     if (this.player && this.cameraActive) this.o.engine.input.requestPointerLock();
   };
 
+  private killed(n: Npc) {
+    const byPlayer = !!this.player && n.lastHitBy === this.player;
+    this.onEnemyKilled?.(n.kind);
+    for (const s of this.skirmishes) s.killed(n, byPlayer);
+  }
+
   // ---------------------------------------------------------------- tick
 
   fixed(dt: number) {
     if (!this.assets) return;
     this.player?.fixed(dt);
     this.squad.fixed(dt);
+    this.hunt.fixed(dt);
     this.dig.fixed(dt);
+    for (const s of this.skirmishes) s.fixed(dt);
+    this.traps.fixed(dt);
   }
 
   update(dt: number, alpha: number) {
@@ -180,16 +276,111 @@ export class Land implements Tickable {
     // Hit-stop slows game time; its own timer runs on real time.
     const realDt = e.timeScale > 0 ? dt / e.timeScale : dt;
     this.combat.update(dt, realDt);
+    this.props.begin();
     this.player?.update(dt, alpha);
     this.squad.update(dt, alpha);
     this.dig.update(dt, e.elapsed);
-    this.hudPrompt(this.dig.prompt);
+    this.drawNpcGuns();
+    this.props.end();
+    this.traps.update();
+    this.drawMarks(realDt);
+    this.hudPrompt(this.dig.prompt ?? this.hunt.prompt);
     const b = this.squad.boss();
     const key = b ? `${b.name}:${Math.round(b.hp)}` : '';
     if (key !== this.bossShown) {
       this.bossShown = key;
       hud.set({ boss: b ? { name: b.name, hp: Math.max(0, Math.round(b.hp)), maxHp: b.maxHp } : null });
     }
+    this.hudCue();
+    this.hudBattle();
+  }
+
+  /** Muskets in everyone's hands or on their backs, with the ramrod while loading. */
+  private drawNpcGuns() {
+    for (const n of this.squad.npcs) {
+      const g = n.gun, k = g?.kind;
+      if (!g || !isLongGun(k) || (n.mode === 'dead' && n.deadT > 11) || n.char.cameraDistance > 90) continue;
+      const t = n.target;
+      if (n.act === 'reload' && g.reloading) {
+        this.props.add(n.char, 'reload', null, g.stage === 'Ramrod' ? Math.min(1, (g.t - 0.42) / 0.42) : -1, k);
+      } else if (n.alive && t && (n.act === 'aim' || n.time - n.firedAt < 0.45)) {
+        n.char.bones.hand_r.getWorldPosition(_v);
+        _d.set(t.pos.x, t.pos.y + 1.2, t.pos.z).sub(_v).normalize();
+        this.props.add(n.char, 'aim', _d, -1, k);
+      } else this.props.add(n.char, 'slung', null, -1, k);
+    }
+  }
+
+  /** Health bars, telegraph glints, the lock-on chevron and ball tracers. */
+  private drawMarks(dt: number) {
+    const m = this.marks, cam = this.o.engine.camera, p = this.player;
+    m.begin();
+    const now = performance.now() / 1000;
+    for (const n of this.squad.npcs) {
+      if (!n.alive) continue;
+      const d = n.char.cameraDistance;
+      if (d > 48) continue;
+      const fighting = n.mode === 'fight' || n.mode === 'alert' || n.hurtAgo < 4;
+      if (fighting && (n.team !== 'crew' || n.hp < n.maxHp)) {
+        _v.set(n.char.root.position.x, n.char.root.position.y + 2.12, n.char.root.position.z);
+        const col = n.kind === 'officer' ? SIDE_COLOR.officer : SIDE_COLOR[n.team];
+        m.bar(_v, col, Math.max(0, n.hp / n.maxHp), (n.kind === 'officer' ? 0.85 : 0.6) * Math.max(1, d / 16));
+      }
+      if (n.glint) {
+        const age = n.time - n.glint.at;
+        const k = n.glint.kind;
+        if (k === 'shot') {
+          const k = n.gun?.kind;
+          if (isLongGun(k) && n.target) { n.char.bones.hand_r.getWorldPosition(_w); _d.set(n.target.pos.x, n.target.pos.y + 1.2, n.target.pos.z).sub(_w).normalize(); musketMuzzle(n.char, _d, _v, k); }
+          else n.char.muzzlePoint(_v);
+        } else n.char.bladePoint(0.95, _v);
+        const bright = Math.min(1, age / 0.08) * (0.75 + 0.25 * Math.sin(now * 40));
+        // Bigger for whoever threatens the captain.
+        const mine = n.target === p;
+        m.glint(_v, GLINT[k], bright, (k === 'heavy' ? 0.55 : 0.38) * (mine ? 1.2 : 0.8) * Math.max(1, d / 10));
+      }
+    }
+    const f = p?.focus;
+    if (f && f.alive && p?.alive) {
+      _v.set(f.pos.x, f.pos.y + 2.45 + Math.sin(now * 5) * 0.05, f.pos.z);
+      m.chevron(_v, GOLD, 1, 0.28 * Math.max(1, f.pos.distanceTo(cam.position) / 12));
+    }
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const t = this.tracers[i];
+      t.t += dt;
+      if (t.t > 0.14) { this.tracers.splice(i, 1); continue; }
+      m.tracer(t.a, t.b, TRACER, 1 - t.t / 0.14);
+    }
+    m.end();
+  }
+
+  /** "Dodge!" when a heavy blow or a shot is coming at the captain, "Parry!" for a cut. */
+  private hudCue() {
+    const p = this.player;
+    let cue: { text: string; action: 'dodge' | 'aim' } | null = null;
+    if (p?.alive && !p.locked) {
+      for (const n of this.squad.npcs) {
+        if (n.target !== p || !n.alive) continue;
+        const d = n.pos.distanceTo(p.pos);
+        if (n.windingUp && d < 5) { cue = n.heavyBlow || p.weapon !== 'cutlass' ? { text: 'Dodge!', action: 'dodge' } : { text: 'Parry!', action: 'aim' }; if (n.heavyBlow) break; }
+        else if (!cue && n.glint?.kind === 'shot') cue = { text: 'Dodge!', action: 'dodge' };
+      }
+    }
+    const key = cue ? cue.text : '';
+    if (key === this.cueShown) return;
+    this.cueShown = key;
+    hud.set({ cue });
+  }
+
+  private hudBattle() {
+    if (!this.skirmishes.length) return;
+    let navy = 0, rival = 0;
+    for (const s of this.skirmishes) { const r = s.remaining; navy += r.navy; rival += r.rival; }
+    const crew = this.crew.filter((n) => n.alive).length;
+    const key = `${navy}:${rival}:${crew}`;
+    if (key === this.battleShown) return;
+    this.battleShown = key;
+    hud.set({ battle: { navy, rival, crew } });
   }
 
   private hudPrompt(p: Prompt) {
@@ -202,7 +393,11 @@ export class Land implements Tickable {
   dispose() {
     this.despawnPlayer();
     this.squad?.clear(true);
+    this.endSkirmishes();
     this.dig?.dispose();
+    this.marks?.dispose();
+    this.traps?.dispose();
+    this.props?.dispose();
     this.combat?.dispose();
     this.o.engine.canvas.removeEventListener('pointerdown', this.onPointer);
   }

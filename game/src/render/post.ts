@@ -57,6 +57,9 @@ export class Post implements Tickable {
   private readonly lift = uniform(new THREE.Color(0, 0, 0));
   private readonly vignette = uniform(0.32);
   private readonly grain = uniform(0.03);
+  /** Split tone: multiplier for the shadows (teal) and the highlights (warm). Strength follows time of day. */
+  private readonly shadowTone = uniform(new THREE.Color(0.93, 1.0, 1.06));
+  private readonly highTone = uniform(new THREE.Color(1.06, 1.0, 0.9));
   // focus
   private readonly focusDist = uniform(10);
   private readonly focalLength = uniform(6);
@@ -202,8 +205,14 @@ export class Post implements Tickable {
       c.assign(c.mul(this.tint).add(this.lift));
       const lum = luminance(c);
       c.assign(max(mix(vec3(lum), c, this.saturation), vec3(0)));
-      // contrast in log space around mid grey keeps highlights and shadows balanced
-      c.assign(pow(c.div(0.18).add(1e-5), vec3(this.contrast)).mul(0.18));
+      // contrast in log space around mid grey keeps highlights and shadows balanced; below mid grey it eases off so
+      // the shadows keep their detail instead of crushing to black
+      const graded = pow(c.div(0.18).add(1e-5), vec3(this.contrast)).mul(0.18);
+      c.assign(mix(c, graded, smoothstep(0.0, 0.12, lum).mul(0.6).add(0.4)));
+      // cinematic split tone: shadows lean teal, highlights warm orange, each normalised to keep its brightness
+      const k = smoothstep(0.03, 0.55, luminance(c));
+      const split = mix(this.shadowTone, this.highTone, k);
+      c.assign(c.mul(split.div(luminance(split))));
       return vec4(c, 1);
     })();
     let out: V4 = renderOutput(graded) as unknown as V4;
@@ -249,6 +258,10 @@ export class Post implements Tickable {
     this.saturation.value = lerp(this.saturation.value, lerp(lerp(1.1, 1.2, golden), 0.72, Math.max(night * 0.8, storm * 0.6)), k);
     this.contrast.value = lerp(this.contrast.value, lerp(1.06, 1.12, storm) + golden * 0.03, k);
     this.lift.value.setRGB(0.0004 * night, 0.0008 * night, 0.0018 * night);
+    // teal-orange strongest by day and at golden hour, gentler (and cooler) at night and in storms
+    const tone = (1 - night * 0.6) * (1 - storm * 0.5) * (0.75 + golden * 0.35);
+    this.shadowTone.value.setRGB(1 - 0.07 * tone, 1 + 0.005 * tone, 1 + 0.06 * tone);
+    this.highTone.value.setRGB(1 + 0.06 * tone, 1 + 0.004 * tone, 1 - 0.09 * tone);
     this.bloomStrength.value = lerp(0.2, 0.32, night) + U.lightning.value * 0.3;
     this.vignette.value = 0.3 + 0.2 * U.underwater.value;
 

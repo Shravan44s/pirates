@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { commands, hud, hudStore, type HudState, type Menu } from '@game/ui-bridge/store';
+import { commands, hud, hudStore, type HudState, type Menu, type Quest } from '@game/ui-bridge/store';
 
 /** Read one slice of the HUD state. Return primitives or stable objects from the store; use useHudShallow for picks. */
 export const useHud = <T,>(sel: (s: HudState) => T) => useStore(hudStore, sel);
@@ -29,4 +29,18 @@ export function useTouchUi() {
   const [coarse, setCoarse] = useState(false);
   useEffect(() => setCoarse(matchMedia('(pointer: coarse)').matches), []);
   return device === 'touch' || (coarse && device !== 'gamepad');
+}
+
+/** The quest the HUD follows: the tracked one, else the first active one. */
+export function trackedQuest(s: HudState): Quest | null {
+  const list = s.quests ?? [];
+  return list.find((q) => q.id === s.tracked) ?? list.find((q) => q.state === 'active') ?? null;
+}
+
+/** Where the HUD points: the tracked quest's target, else the objective's position. */
+export function waypointOf(s: HudState): { x: number; z: number; label: string } | null {
+  const t = trackedQuest(s)?.target;
+  if (t) return t;
+  const o = s.objective;
+  return o && o.x !== undefined && o.z !== undefined ? { x: o.x, z: o.z, label: o.title } : null;
 }

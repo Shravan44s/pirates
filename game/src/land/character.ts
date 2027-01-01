@@ -16,6 +16,8 @@ import { GearSlot, type GearSlotName } from './gear';
 import { solveTwoBone, rotateWorld } from './ik';
 import type { Look } from './materials';
 import type { Template } from './variants';
+import { Face } from './face';
+import { Secondary } from './secondary';
 
 export type GroundFn = (x: number, z: number) => number;
 
@@ -43,6 +45,9 @@ interface UpperLayer {
 }
 
 type Base = 'loco' | 'air' | 'swim' | 'carry' | 'action';
+
+/** What a fighter is doing right now, for expressions and secondary motion (set by player.ts / enemies.ts). */
+export type CombatState = 'idle' | 'alert' | 'attack' | 'block' | 'aim' | 'fire' | 'reload' | 'hit' | 'down' | 'dead';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -72,6 +77,46 @@ export class Character {
   cameraDistance = 0;
   /** Use the formal march instead of the walk (marines on patrol). */
   march = false;
+
+  // ---- Combat state, written by the owner every step, read by face and secondary motion. ----
+  /** What the fighter is doing (see CombatState). */
+  combatState: CombatState = 'idle';
+  /** How fast the body is turning (rad/s, + = left). */
+  turnRate = 0;
+  /** Counts shots fired; `onRecoil` runs on each (muzzle kick, coat jolt). */
+  shotsFired = 0;
+  onRecoil: ((gun: 'pistol' | 'musket' | 'blunderbuss') => void) | null = null;
+
+  /** A gun went off in this character's hands. */
+  recoil(gun: 'pistol' | 'musket' | 'blunderbuss') {
+    this.shotsFired++;
+    this.onRecoil?.(gun);
+    // The pistol clip kicks by itself; long guns kick the chest and arm harder.
+    if (gun !== 'pistol') this.secondary.kick(gun === 'blunderbuss' ? 1.3 : 1);
+    this.face.express('angry', 0.6);
+  }
+
+  /** Playback speed of the current one-shot (a slow wind-up, then a fast cut). */
+  setActionSpeed(speed: number) {
+    if (this.shot && !this.shot.done) { this.shot.action.timeScale = speed; this.shot.speed = speed; }
+  }
+
+  /** Shadows on or off for every mesh (far figures skip the shadow passes). */
+  setShadows(on: boolean) {
+    if (this.shadowsOn === on) return;
+    this.shadowsOn = on;
+    for (const m of this.meshes) {
+      if (m.userData.castShadow0 === undefined) m.userData.castShadow0 = m.castShadow;
+      m.castShadow = on && m.userData.castShadow0 === true;
+    }
+  }
+  private shadowsOn = true;
+
+  // ---- face and secondary motion: land/face.ts and land/secondary.ts (characters-look agent) ----
+  /** Blinks, gaze, expressions, speech (`face.say(line)`, `face.express('angry')`). */
+  readonly face = new Face(this);
+  /** Spring sway of loose parts, breathing, leaning, gun recoil (`secondary.kick()`). */
+  readonly secondary = new Secondary(this);
 
   private actions = new Map<ClipName, THREE.AnimationAction>();
   private base: Base = 'loco';
@@ -251,6 +296,8 @@ export class Character {
     this.applyUpper(this.hold, step);
     this.applyUpper(this.react, step);
     if (every <= 2 && this.root.parent) this.post(step);
+    // Face and secondary motion, after everything above (land/face.ts, land/secondary.ts).
+    if (this.root.parent) { this.secondary.update(step); this.face.update(step); }
   }
 
   private advance(dt: number) {

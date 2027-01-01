@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { connection } from 'next/server';
-import { display, engraved, ui } from './fonts';
+import { chart, display, hand, label, ui } from './fonts';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -25,7 +25,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
-  themeColor: '#081116',
+  themeColor: '#07090c',
   colorScheme: 'dark',
 };
 
@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The CSP in proxy.ts uses a per-request nonce, so every page must render per request.
   await connection();
   return (
-    <html lang="en" className={`${display.variable} ${engraved.variable} ${ui.variable}`}>
+    <html lang="en" className={`${display.variable} ${label.variable} ${ui.variable} ${chart.variable} ${hand.variable}`}>
       <body>{children}</body>
     </html>
   );
