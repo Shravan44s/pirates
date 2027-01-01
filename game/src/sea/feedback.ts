@@ -4,14 +4,14 @@
  * allocated after the constructor.
  */
 import * as THREE from 'three/webgpu';
-import { float, length, smoothstep, sub, uv, uniform } from 'three/tsl';
+import { float, length, smoothstep, sub, texture, uv, uniform } from 'three/tsl';
 import { keepGBuffer } from '../render/shared';
 import type { Ship } from './ship';
 
 const POOL = 10;
 const LIFE = 1.3;
 
-interface Num { sprite: THREE.Sprite; mat: THREE.SpriteNodeMaterial; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; t: number; big: number; pos: THREE.Vector3 }
+interface Num { sprite: THREE.Sprite; mat: THREE.SpriteNodeMaterial; fade: THREE.UniformNode<'float', number>; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; t: number; big: number; pos: THREE.Vector3 }
 
 export class HitFeedback {
   private readonly nums: Num[] = [];
@@ -29,14 +29,19 @@ export class HitFeedback {
       const ctx = canvas.getContext('2d')!;
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.SpriteNodeMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false });
+      const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false });
+      // Bright enough to read through the grade and the bloom.
+      const fade = uniform(1);
+      const t = texture(tex);
+      mat.colorNode = t.rgb.mul(2.2);
+      mat.opacityNode = t.a.mul(fade);
       mat.mrtNode = keepGBuffer();
       const sprite = new THREE.Sprite(mat);
       sprite.visible = false;
       sprite.renderOrder = 20;
       sprite.frustumCulled = false;
       scene.add(sprite);
-      this.nums.push({ sprite, mat, tex, ctx, t: LIFE, big: 1, pos: new THREE.Vector3() });
+      this.nums.push({ sprite, mat, fade, tex, ctx, t: LIFE, big: 1, pos: new THREE.Vector3() });
     }
     // Lock ring: a soft glowing band on the water (flat disc, the band drawn in TSL).
     const rm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
@@ -102,9 +107,9 @@ export class HitFeedback {
       // Constant size on screen; a quick pop at the start.
       const d = n.sprite.position.distanceTo(cam);
       const pop = 1 + Math.max(0, 0.5 - n.t * 4);
-      const s = d * 0.055 * n.big * pop;
+      const s = d * 0.19 * n.big * pop;
       n.sprite.scale.set(s, s * 0.375, 1);
-      n.mat.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      n.fade.value = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
     }
   }
 

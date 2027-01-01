@@ -211,7 +211,7 @@ export class ShipCamera {
       if (shot.t >= shot.dur || !shot.a.model.root.parent) this.endShot();
       else this.framing(shot, dt);
     }
-    this.shotBlend = damp(this.shotBlend, this.shot ? 1 : 0, this.shot ? 4 : 3, dt);
+    this.shotBlend = damp(this.shotBlend, this.shot ? 1 : 0, this.shot ? 7 : 3, dt);
     const cam = this.engine.camera;
     const k = this.shotBlend;
     cam.position.set(
@@ -258,11 +258,11 @@ export class ShipCamera {
       const sw = w * w * (3 - 2 * w);
       const out = a.design.B * 0.5;
       _a.set(
-        a.position.x + fx * L * (0.95 - sw * 1.85) + px * (out + 11 - sw * 6),
-        3.2 + sw * (L * 0.5 + 6),
-        a.position.z + fz * L * (0.95 - sw * 1.85) + pz * (out + 11 - sw * 6),
+        a.position.x - fx * L * (0.85 + sw * 0.3) + px * (out + 12 + sw * 4),
+        4 + sw * (L * 0.35 + 4),
+        a.position.z - fz * L * (0.85 + sw * 0.3) + pz * (out + 12 + sw * 4),
       );
-      _b.set(a.position.x + px * out - fx * L * 0.15, 2.6, a.position.z + pz * out - fz * L * 0.15).lerp(_c.set(tp.x, tp.y + 3, tp.z), sw);
+      _b.set(a.position.x + px * (out + 4) + fx * L * 0.3, 3, a.position.z + pz * (out + 4) + fz * L * 0.3).lerp(_c.set(tp.x, tp.y + 3, tp.z), sw);
       this.shotFov = BASE_FOV - sw * 26;
     } else if (s.kind === 'glamour') {
       const ang = s.spin + 0.35 + ease * 0.9;
