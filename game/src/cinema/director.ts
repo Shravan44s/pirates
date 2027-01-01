@@ -25,7 +25,13 @@ export type Anchor = THREE.Vector3 | THREE.Object3D | (() => THREE.Vector3);
 export interface ShotFrame {
   origin: Anchor;
   yaw?: number | (() => number);
+  /** Full rotation instead of a yaw: the keys ride the roll and pitch too (a camera on a ship's deck). */
+  rotation?: () => THREE.Quaternion;
 }
+
+/** Keyframes, or a function that makes them when the shot starts (for actors staged after the sequence is built). */
+export type Keys = THREE.Vector3[] | (() => THREE.Vector3[]);
+const keysOf = (k: Keys | undefined) => (typeof k === 'function' ? k() : k);
 
 export interface Line {
   /** Seconds into the shot. */
@@ -40,10 +46,10 @@ export interface Shot {
   name?: string;
   duration: number;
   frame?: ShotFrame;
-  /** Camera keys (in the frame), spread over the shot and joined by a smooth spline. */
-  cam: THREE.Vector3[];
+  /** Camera keys (in the frame), spread over the shot and joined by a smooth spline. A function is called when the shot starts. */
+  cam: Keys;
   /** Look-at keys (in the frame). Ignored when `target` is set. */
-  look?: THREE.Vector3[];
+  look?: Keys;
   /** Look at this (world) instead, plus `targetOffset` (world metres). */
   target?: Anchor;
   targetOffset?: THREE.Vector3;
@@ -146,6 +152,8 @@ interface Live {
   path: Path;
   lookPath: Path | null;
   lookCur: THREE.Vector3;
+  /** The aim relative to the frame origin (what is damped). */
+  lookRel: THREE.Vector3;
   fired: Set<unknown>;
   fromPos: THREE.Vector3;
   fromQuat: THREE.Quaternion;
@@ -191,7 +199,7 @@ export class Director implements Tickable {
       this.blendT = this.blendOut = 0;
       const first = seq.shots[0];
       const live: Live = {
-        seq, resolve, index: -1, t: 0, shot: null, path: new Path([]), lookPath: null, lookCur: new THREE.Vector3(),
+        seq, resolve, index: -1, t: 0, shot: null, path: new Path([]), lookPath: null, lookCur: new THREE.Vector3(), lookRel: new THREE.Vector3(),
         fired: new Set(), fromPos: cam.position.clone(), fromQuat: cam.quaternion.clone(), fromFov: cam.fov,
         skipping: -1, started: false, wait: first?.fadeIn ? FADE_TIME : 0,
       };
@@ -270,13 +278,15 @@ export class Director implements Tickable {
     l.shot = s;
     l.t = 0;
     l.fired.clear();
-    l.path = new Path(s.cam);
-    l.lookPath = s.look && s.look.length ? new Path(s.look) : null;
+    l.path = new Path(keysOf(s.cam) ?? []);
+    const look = keysOf(s.look);
+    l.lookPath = look && look.length ? new Path(look) : null;
     this.seed = (this.seed * 7 + l.index * 13) % 997;
     if (s.fadeIn) this.o.post?.fade(0);
     s.enter?.();
     // Aim straight at the first target: damping only smooths motion within the shot.
     this.aim(l, s, 0, l.lookCur);
+    if (s.frame) l.lookRel.copy(l.lookCur).sub(anchorPos(s.frame.origin, _o)); else l.lookRel.copy(l.lookCur);
   }
 
   /** The frame transform of a shot now: origin and yaw. */
@@ -288,6 +298,7 @@ export class Director implements Tickable {
   }
 
   private toWorld(s: Shot, local: THREE.Vector3) {
+    if (s.frame?.rotation) return local.applyQuaternion(s.frame.rotation()).add(anchorPos(s.frame.origin, _o));
     const yaw = this.frameOf(s, _o);
     return local.applyAxisAngle(UP, yaw).add(_o);
   }
@@ -343,9 +354,13 @@ export class Director implements Tickable {
     this.toWorld(s, l.path.at(e, _p));
     if (this.o.floor) _p.y = Math.max(_p.y, this.o.floor(_p.x, _p.z) + 0.6);
     this.aim(l, s, e, _l);
+    // Damp the aim relative to the frame's origin, so a target riding the same ship never lags behind it.
     const ld = s.lookDamp ?? 6;
-    if (ld > 0) l.lookCur.set(damp(l.lookCur.x, _l.x, ld, dt), damp(l.lookCur.y, _l.y, ld, dt), damp(l.lookCur.z, _l.z, ld, dt));
-    else l.lookCur.copy(_l);
+    if (s.frame) anchorPos(s.frame.origin, _o); else _o.set(0, 0, 0);
+    _l.sub(_o);
+    if (ld > 0) l.lookRel.set(damp(l.lookRel.x, _l.x, ld, dt), damp(l.lookRel.y, _l.y, ld, dt), damp(l.lookRel.z, _l.z, ld, dt));
+    else l.lookRel.copy(_l);
+    l.lookCur.copy(l.lookRel).add(_o);
     handheld(this.clock, s.handheld ?? 0, this.seed, _hp, _he);
     cam.position.copy(_p).add(_hp);
     _m.lookAt(cam.position, l.lookCur, UP);

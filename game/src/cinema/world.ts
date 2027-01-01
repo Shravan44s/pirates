@@ -43,6 +43,9 @@ export const shipFrame = (s: Ship) => ({
   yaw: () => { _fwd.set(0, 0, 1).applyQuaternion(s.model.root.quaternion); return Math.atan2(_fwd.x, _fwd.z); },
 });
 
+/** Like shipFrame, but the keys also roll and pitch with the hull: for cameras on or just off the deck. */
+export const deckFrame = (s: Ship) => ({ origin: () => s.model.root.position, rotation: () => s.model.root.quaternion });
+
 /** A ship's drawn position plus a local offset (bow +z, port +x), for look-at targets on deck. */
 export const onShip = (s: Ship, local: THREE.Vector3) => {
   const out = new THREE.Vector3();

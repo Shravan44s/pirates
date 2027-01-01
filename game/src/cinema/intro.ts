@@ -54,9 +54,7 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
     hale = stageShip(w, 'manowar', 'navy', STORM_AT, heading, 3, 7, 5);
     hale.name = 'Iron Sovereign';
     islands.warm(STORM_AT.x, STORM_AT.z);
-    const L = hale.design.L;
-    const zH = -L * 0.4;
-    haleFig = await deckFigure(w, hale, 'officer', 'foldArms', V(0.4, deckAt(hale, zH), zH), 0, 'admiral-hale');
+    haleFig = await deckFigure(w, hale, 'officer', 'foldArms', V(xH, deckAt(hale, zH), zH), Math.PI / 2 - 0.35, 'admiral-hale');
     actors.push(haleFig);
     for (const [x, z, pose, seed] of [[3.8, 4, 'rail', 1], [-3.6, -6, 'railCall', 2], [2.6, -12, 'idle', 3]] as const) {
       actors.push(await deckFigure(w, hale, 'marine', pose, V(x, deckAt(hale, z), z), x > 0 ? Math.PI / 2 : -Math.PI / 2, `intro-marine-${seed}`));
@@ -90,7 +88,11 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
   const haleFace = () => haleFig!.fig.root.getWorldPosition(_face).add(_up);
 
   const sunrise = V(gulls.center.x, 0, gulls.center.z);
+  // Hale stands at the starboard rail of the quarterdeck, turned inboard: the camera looks up at him against the storm.
+  const zH = -9.5, xH = -4.2;
+  const dH = () => deckAt(H(), zH);
   const sL = sloop.design.L;
+  const dS = deckAt(sloop, 0);
 
   const shots: Shot[] = [
     {
@@ -100,7 +102,7 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
       enter: storm,
       frame: { origin: haleOrigin, yaw: haleYaw },
       // Low on the water off her lee bow; she surges past as the camera drifts aft and rises a little.
-      cam: [V(34, 2.5, 46), V(40, 4, 14), V(38, 6.5, -14)],
+      cam: [V(34, 2.5, 50), V(48, 4, 18), V(62, 6, -16)],
       target: haleOrigin,
       targetOffset: V(0, 14, 0),
       lookDamp: 2.5,
@@ -114,9 +116,9 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
       name: 'hale',
       duration: 6.5,
       enter: storm,
-      frame: { origin: haleOrigin, yaw: haleYaw },
+      frame: { origin: haleOrigin, rotation: () => H().model.root.quaternion },
       // On the poop deck, a slow push towards the admiral's face, the rigging and the storm behind him.
-      cam: [V(-4.5, 12.2, -11), V(-2.6, 11.6, -13.5)],
+      cam: () => [V(xH + 4.6, dH() + 1.05, zH + 2.6), V(xH + 2.6, dH() + 1.25, zH + 1.2)],
       target: haleFace,
       lookDamp: 4,
       fov: [30, 24],
@@ -128,7 +130,7 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
         { at: 3.6, speaker: 'Admiral Edric Hale', line: 'Find it. Then hang every pirate in the Reach.', dur: 2.6 },
       ],
       fadeOut: 0.6,
-      tick: (t) => { if (t > 3.4 && t < 3.44) strike(); },
+      tick: (t) => { if ((t > 0.5 && t < 0.54) || (t > 3.4 && t < 3.44)) strike(); },
     },
     {
       name: 'title',
@@ -149,20 +151,20 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
     },
     {
       name: 'reach',
-      duration: 9,
+      duration: 8.5,
       fadeIn: true,
       enter: dawn,
       // Sunrise: a long crane over Gull's Rest towards the sun, Ashfall's cone on the horizon.
-      cam: orbit(sunrise, -2.2, -1.55, 520, 330, 190, 95, 6),
-      look: [V(sunrise.x + 260, 10, sunrise.z - 60), V(sunrise.x + 120, 0, sunrise.z - 10)],
+      cam: orbit(sunrise, -2.2, -1.55, 520, 330, 190, 75, 6),
+      look: [V(sunrise.x + 260, 10, sunrise.z - 60), V(sunrise.x + 160, 18, sunrise.z - 30)],
       ease: 'gentle',
       fov: [42, 46],
       caption: { title: 'The Gilded Reach', sub: 'Eight islands. A thousand buried fortunes.', at: 0.8, until: 4.2 },
-      lines: [{ at: 4.6, speaker: 'Quartermaster Rook', line: 'The old pirate kings buried their gold across the Reach. The greatest hoard of all was never found.', dur: 4.4 }],
+      lines: [{ at: 4.6, speaker: 'Quartermaster Rook', line: 'The old pirate kings buried their gold across the Reach. The greatest hoard of all was never found.', dur: 3.9 }],
     },
     {
       name: 'sloop',
-      duration: 8,
+      duration: 7.5,
       enter: dawn,
       frame: shipFrame(sloop),
       // Low over the water, backlit, pushing in on the little sloop riding at anchor.
@@ -170,24 +172,34 @@ export function introSequence(w: CinemaWorld, o: IntroOptions): Sequence {
       target: onShip(sloop, V(0, 5, 0)),
       lookDamp: 3,
       fov: [34, 40],
-      focus: 'target',
       handheld: 0.25,
-      lines: lines[0] ? [{ at: 1.2, speaker: lines[0][0], line: lines[0][1], dur: 5.8 }] : [],
+      lines: lines[0] ? [{ at: 1.2, speaker: lines[0][0], line: lines[0][1], dur: 5.6 }] : [],
     },
     {
       name: 'crew',
-      duration: 6,
+      duration: 5,
       enter: dawn,
       frame: shipFrame(sloop),
-      // Over the captain's shoulder at the helm towards Rook and Mags, then up and back to the sailing view.
-      cam: [V(-0.8, deckAt(sloop, 0) + 1.9, -sL * 0.5), V(-1.6, deckAt(sloop, 0) + 3.2, -sL * 0.62), V(-2, 10, -sL * 1.4)],
-      target: onShip(sloop, V(0.3, deckAt(sloop, 0) + 1.4, 0)),
+      // Just off the port rail: Rook close in the foreground, Mags beyond him, the mast to one side.
+      cam: [V(4.6, dS + 1.5, -4.2), V(3.9, dS + 1.6, -3.3)],
+      target: onShip(sloop, V(-0.2, dS + 1.45, 0.2)),
       lookDamp: 3,
-      fov: [36, 50],
+      fov: [38, 33],
       focus: 'target',
       handheld: 0.3,
+      lines: lines[1] ? [{ at: 0.3, speaker: lines[1][0], line: lines[1][1], dur: 4.6 }] : [],
+    },
+    {
+      name: 'handover',
+      duration: 4.5,
+      enter: dawn,
+      frame: shipFrame(sloop),
+      // Over the captain's shoulder at the helm, then up and back into the sailing camera's place behind the ship.
+      cam: [V(-0.7, dS + 2, -sL * 0.5 - 1.2), V(-1, dS + 4.5, -15), V(0, 15.5, -38)],
+      look: [V(0.1, dS + 1.5, 0), V(0, 5, 4), V(0, 6.6, 0)],
       ease: 'gentle',
-      lines: lines[1] ? [{ at: 0.3, speaker: lines[1][0], line: lines[1][1], dur: 5.2 }] : [],
+      fov: [40, 60],
+      handheld: 0.2,
     },
   ];
   return { shots, skippable: true, setup, teardown, blendOut: 2 };
