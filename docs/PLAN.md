@@ -48,10 +48,19 @@ tracks: hull, sails, cannons, crew, cutlass, flintlock, captain vitality; ammo t
 ## Status
 
 - [x] Foundation: engine (WebGPU + WebGL2 fallback), loop, input, quality tiers, physics, bench + screenshot tool, site shell
-- [ ] Sea & sky: ocean, time of day, weather, post-processing, particles
-- [ ] Ships: models, sailing, cannons, damage, enemy AI
-- [ ] Islands: terrain, vegetation, props, forts, dig sites
-- [ ] Characters: pirates, animation, on-foot control, digging, melee, pistol, land enemies
-- [ ] Interface: site, HUD, menus, touch, fullscreen, PWA; backend: Supabase schema, RLS, economy functions
-- [ ] Audio: sea, wind, cannons, swords, music
-- [ ] Game flow: modes, operations, economy, saving, story beats
+- [x] Sea & sky: Gerstner ocean with shallows and wakes, day-night sky, weather, CSM shadows, post pipeline, pooled VFX
+- [x] Ships: five procedural classes, sailing physics, broadsides, damage and sinking, surrender and boarding, naval AI
+- [x] Islands: eight biomes, streamed terrain, vegetation, Blackwater town, Fort Sovereign, landmarks, dig sites
+- [x] Characters: retargeted pirates and marines, animation layers, on-foot control, digging, cutlass/pistol/bomb, land AI
+- [x] Interface: landing site, HUD, menus, touch, fullscreen, PWA
+- [x] Backend: Pirates schemas in the shared Shift-back Supabase project, RPC-only economy, 52 tests (not yet applied to the live project)
+- [x] Audio: 41-sound catalog, ambience, streamed music moods (all CC0 or synthesised)
+- [x] Game flow: title, sea, ashore, port, 10 story operations + contracts, economy through cloud.ts, saving, weather, music
+
+Live: https://pirates-umber.vercel.app (Vercel, bom1). Guest progress saves in the browser until Supabase is connected.
+
+### Next
+- Apply the migrations to the Shift-back project; set NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY / SITE_URL on Vercel; add the site to the Auth redirect list.
+- Boarding fight on deck (today boarding resolves at once), ramming damage, smarter naval tactics.
+- Sunset lighting on shaded ground is too dark; tune ambient and exposure at golden hour.
+- Test on real phones (only headless Chrome on an M2 so far); a real shovelling animation; gamepad menu navigation.
