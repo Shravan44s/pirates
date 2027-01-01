@@ -3,7 +3,9 @@
  *   ?shot=intro|arrival|chest|sink|boss|victory   plays that sequence (loops it with ?loop=1)
  *   ?island=<id>                                   for arrival (default ashfall)
  *   ?still=hero|sea|land|treasure|port|characters  stages a website still (cinema/media.ts)
+ *   ?portrait=rook|mags|tamsin|isolde|hale         a 4:5 character portrait
  *   ?hero=1[&fps=30]                               the hero loop; __bench.capture.start() / step() drive it frame by frame
+ *   ?clip=sea|land|treasure                        a still's scene as a drifting video loop (same capture handle)
  *   ?cam=x,y,z&look=x,y,z&hour=&weather=&fov=      scout a camera position
  *   ?overlay=0                                     hides the preview letterbox, captions and subtitles
  */
@@ -27,7 +29,7 @@ import { arrivalShot, bossIntro, chestShot, sinkShot, victoryShot } from '@game/
 import { loadCharacterAssets } from '@game/land/assets';
 import { Chest } from '@game/land/chest';
 import { createCrewFigure } from '@game/land/crew';
-import { HERO_LOOP, STILLS, heroLoop } from '@game/cinema/media';
+import { HERO_LOOP, MEDIA, STILLS, heroLoop, portrait } from '@game/cinema/media';
 
 const vec = (s: string | null) => (s ? new THREE.Vector3(...s.split(',').map(Number)) : null);
 
@@ -159,15 +161,18 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   };
 
   // Website media: a staged still, or the hero loop with a frame-by-frame capture handle for tools/render-media.mjs.
-  const stillName = params.get('still');
+  const clip = params.get('clip');
+  if (clip) MEDIA.loop = true;
+  const stillName = params.get('still') ?? clip;
+  if (params.get('portrait')) await portrait(w, params.get('portrait')!);
   if (stillName) {
     const make = STILLS[stillName];
     if (!make) throw new Error(`no still ${stillName}; have ${Object.keys(STILLS).join(', ')}`);
     await make(w);
   }
   let capture: { fps: number; seconds: number; tail: number; start(): void; step(): void } | null = null;
-  if (params.get('hero') === '1') {
-    await heroLoop(w);
+  if (params.get('hero') === '1' || clip) {
+    if (!clip) await heroLoop(w);
     const fps = Number(params.get('fps') ?? 30);
     capture = {
       fps, ...HERO_LOOP,
