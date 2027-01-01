@@ -197,6 +197,7 @@ export function startMock() {
     const n = Number(e.key);
     if (n >= 1 && n <= 8) fadeTo(modes[n - 1]);
     if (e.code === 'KeyM') hud.set({ menu: 'map' });
+    if (e.code === 'KeyJ') hud.set({ menu: 'quests' });
     if (e.code === 'Escape') hud.set({ menu: 'pause' });
   };
   addEventListener('keydown', key);

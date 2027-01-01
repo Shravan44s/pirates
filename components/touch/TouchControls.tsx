@@ -227,7 +227,7 @@ function Controls({ mode }: { mode: Mode }) {
     setDown((v) => ({ ...v, [pad.id]: true }));
   };
 
-  const interactPad: Pad = { id: 'interact', action: prompt?.action ?? 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: mode === 'land' ? 312 : 300, y: mode === 'land' ? 66 : 70, d: 66, hold: true };
+  const interactPad: Pad = { id: 'interact', action: prompt?.action ?? 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: mode === 'land' ? 312 : 300, y: mode === 'land' ? 78 : 80, d: 66, hold: true };
 
   return (
     <motion.div
@@ -330,7 +330,7 @@ function PadButton({ pad, u, on, wait, icon, flip, onDown, label, gold }: {
         <Icon name={icon} size={d * 0.46} strokeWidth={1.9} />
       </span>
       {label && (
-        <span className="absolute right-full mr-3 whitespace-nowrap rounded bg-black/70 px-3 py-1.5 font-engraved text-[14px] font-bold uppercase tracking-[0.12em] text-gold-bright">{label}</span>
+        <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-2.5 py-0.5 font-engraved text-[13px] font-bold uppercase tracking-[0.12em] text-gold-bright">{label}</span>
       )}
       {pad.id === 'fireLeft' || pad.id === 'fireRight' ? (
         <span className="absolute -bottom-4 font-engraved text-[9px] font-bold tracking-wider text-parchment/70 [text-shadow:0_1px_4px_#000]">{pad.id === 'fireLeft' ? 'PORT' : 'STBD'}</span>

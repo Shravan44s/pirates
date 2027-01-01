@@ -116,14 +116,13 @@ export function Hud() {
           {/* top right: purse, buttons, rank, toasts */}
           <div className="absolute right-[max(16px,var(--sa-r))] top-[max(14px,var(--sa-t))] flex flex-col items-end gap-3" style={z}>
             <div className="flex items-center gap-2">
-              {!touch && <motion.div animate={fade}><Wallet /></motion.div>}
               {hasQuests && <RoundButton icon="scroll" label="Quest log (J)" onClick={() => openMenu('quests')} />}
               {mode === 'land' && hasTreasure && <RoundButton icon="xmark" label="Treasure map (M)" onClick={() => openMenu('treasure')} gold />}
               <RoundButton icon="map" label="Sea chart" onClick={() => openMenu('map')} />
               <FullscreenButton className="pointer-events-auto" />
               <RoundButton icon="pause" label="Pause" onClick={() => openMenu('pause')} />
             </div>
-            {touch && <motion.div animate={fade}><Wallet compact /></motion.div>}
+            <motion.div animate={fade}><Wallet compact={touch} /></motion.div>
             <motion.div animate={fade}><RankBadge compact={touch} /></motion.div>
             <Fps />
             {!touch && <Toasts />}

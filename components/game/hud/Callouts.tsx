@@ -58,7 +58,7 @@ export function Prompt() {
               {p.action ? <ActionGlyph action={p.action} device={device} size={28} /> : <Icon name="hand" size={18} />}
             </span>
           )}
-          <span className="font-engraved text-[14px] font-bold tracking-[0.08em] text-parchment">
+          <span className="font-engraved text-[17px] font-bold uppercase tracking-[0.12em] text-parchment">
             {p.hold && device !== 'touch' ? <span className="mr-1.5 text-parchment/50">Hold</span> : null}
             {p.text}
           </span>
@@ -114,9 +114,9 @@ export function Subtitle() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.45, ease: glide }}
-          className="max-w-[min(720px,80vw)] rounded-xl bg-black/55 px-4 py-2 text-center text-[15px] leading-snug text-parchment backdrop-blur-sm"
+          className="max-w-[min(760px,80vw)] rounded-md bg-black/50 px-4 py-2 text-center text-[16px] leading-snug text-parchment backdrop-blur-sm"
         >
-          <span className="mr-2 font-engraved font-bold text-gold">{sub.speaker}</span>
+          <span className="mr-2 font-engraved font-bold uppercase tracking-[0.1em] text-gold-bright">{sub.speaker}</span>
           {sub.line}
         </motion.p>
       )}
