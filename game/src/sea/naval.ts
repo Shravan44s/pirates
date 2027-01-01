@@ -146,6 +146,7 @@ export class Naval implements Tickable {
 
   constructor(readonly ctx: NavalOptions) {
     this.camera = new ShipCamera(ctx.engine, ctx.ocean);
+    this.camera.others = this.ships;
     this.camera.onCinematic = (on) => hud.set({ cinematic: on });
     this.gunnery = new Gunnery(ctx, () => this.ships);
     this.gunnery.onHit = (h) => this.onHitShip(h);

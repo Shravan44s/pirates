@@ -383,8 +383,11 @@ export class Ship {
       if (sp > 4 && this.rng.chance(dt * sp * (this.arcade ? 0.35 : 0.08))) {
         const side = this.arcade ? (this.rng.chance(0.5) ? 1 : -1) : 0;
         _p.set(side * d.B * 0.35, 0.4, d.L * (this.arcade ? 0.42 : 0.48)).applyQuaternion(root.quaternion).add(root.position);
-        _w.set(side * 0.6, 0.5, 1).applyQuaternion(root.quaternion);
-        this.ctx.vfx.emit('spray', _p, { dir: this.arcade ? _w : _f, scale: clamp(sp / (this.arcade ? 18 : 10), 0.4, 1.2) });
+        if (this.arcade) {
+          // Thrown outward and carried along with the hull, so it streams down her side instead of hanging in the air.
+          _w.set(side * 5, 3, sp * 0.85).applyQuaternion(root.quaternion);
+          this.ctx.vfx.emit('spray', _p, { velocity: _w, scale: clamp(sp / 25, 0.3, 0.75) });
+        } else this.ctx.vfx.emit('spray', _p, { dir: _f, scale: clamp(sp / 10, 0.4, 1.2) });
       }
     }
   }
@@ -398,7 +401,8 @@ export class Ship {
   hit(local: THREE.Vector3, world: THREE.Vector3, ammo: AmmoId, power: number, zone: 'hull' | 'rig', by: Shooter | null = null, crit = false) {
     if (this.sunk) return 0;
     const a = AMMO[ammo];
-    power *= this.damageTakenMul;
+    // A struck ship is a prize: stray shots still hurt her, but far less (so she can be boarded).
+    power *= this.damageTakenMul * (this.surrendered ? 0.3 : 1);
     if (by) {
       this.lastAttacker = by;
       if (by.faction === 'player') this.truce = false;
@@ -445,7 +449,7 @@ export class Ship {
       this.hull = Math.max(0, this.hull - f.strength * (1.2 + this.maxHull * 0.004) * dt);
       this.sails = Math.max(0, this.sails - f.strength * 0.004 * dt);
       // Crews fight fires; a beaten, undermanned crew can't.
-      f.strength += dt * (0.05 - (this.sinking ? 0 : (0.03 + this.crewFrac * 0.07) * this.morale));
+      f.strength += dt * (0.05 - (this.sinking ? 0 : (0.03 + this.crewFrac * 0.07) * this.morale + (this.surrendered ? 0.25 : 0)));
       if (f.strength > 0.8 && this.fires.length < 5 && this.rng.chance(dt * 0.08)) this.ignite(null);
       if (f.strength <= 0 || this.sunk) {
         f.handle.stop();

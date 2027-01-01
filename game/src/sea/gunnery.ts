@@ -250,7 +250,7 @@ export class Gunnery {
   /** Steer an assisted ball towards its spot on the target (see the top of the file). */
   private guide(b: Ball, dt: number) {
     const t = b.target!;
-    if (!t.alive && !t.sinking) { b.target = null; return; }
+    if ((!t.alive && !t.sinking) || (t as { surrendered?: boolean }).surrendered) { b.target = null; return; }
     const L = t.aimLength;
     const hx = Math.sin(t.heading), hz = Math.cos(t.heading);
     const ax = t.position.x + hx * L * b.aimOff - b.pos.x;

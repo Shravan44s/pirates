@@ -51,6 +51,8 @@ export class ShipCamera {
   topSpeed = 20;
   /** The enemy being fought: when the player leaves the mouse alone, the camera swings to keep her in the frame. */
   foe: Framed | null = null;
+  /** Every ship at sea: a cinematic shot ends early rather than put the camera inside one of them. */
+  others: readonly Ship[] = [];
   /** Called when a cinematic shot starts / ends (letterbox bars). */
   onCinematic?: (on: boolean) => void;
 
@@ -106,6 +108,8 @@ export class ShipCamera {
   /** The broadside cam (skipped if one played in the last 10 s). */
   broadside(ship: Ship, side: Side, target: Framed | null) {
     if (!this.cinematic || !this.enabled || this.shot || this.time - this.lastBroadside < 10) return;
+    // Not with a ship close aboard: there is no room for the camera.
+    for (const o of this.others) if (o !== ship && !o.sunk && o !== target && o.position.distanceTo(ship.position) < 90) return;
     this.lastBroadside = this.time;
     this.startShot({ kind: 'broadside', t: 0, dur: 1.7, a: ship, b: target, side: side === 'left' ? 1 : -1, spin: 0 });
   }
@@ -211,7 +215,10 @@ export class ShipCamera {
     if (shot) {
       shot.t += dt;
       if (shot.t >= shot.dur || !shot.a.model.root.parent) this.endShot();
-      else this.framing(shot, dt);
+      else {
+        this.framing(shot, dt);
+        if (shot.kind !== 'boarding' && this.blocked(this.shotPos, shot.a)) this.endShot();
+      }
     }
     this.shotBlend = damp(this.shotBlend, this.shot ? 1 : 0, this.shot ? 7 : 3, dt);
     const cam = this.engine.camera;
@@ -233,6 +240,16 @@ export class ShipCamera {
     const wantFov = freeFov + (this.shotFov - freeFov) * k;
     this.fov = damp(this.fov, wantFov, 5, dt);
     if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+  }
+
+  /** Is a camera point inside (or just beside) a ship other than `own`? */
+  private blocked(p: THREE.Vector3, own: Ship) {
+    for (const o of this.others) {
+      if (o === own || o.sunk) continue;
+      const r = o.design.L * 0.6 + 8;
+      if (o.position.distanceToSquared(p) < r * r) return true;
+    }
+    return false;
   }
 
   /** Yaw offset that keeps the foe in frame: look part-way round towards her (0 with no foe). */

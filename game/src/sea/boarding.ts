@@ -95,14 +95,14 @@ export class Boarding {
     if (!p.alive || s.sunk || !s.model.root.parent || !p.model.root.parent) { this.release(); return; }
     this.t += dt;
     const h = p.heading;
-    const gap = (p.design.B + s.design.B) * 0.5 + 2.5;
+    const gap = (p.design.B + s.design.B) * 0.5 + 4;
     // Slot beside the player's ship on the side the target lies.
     _a.set(p.position.x + Math.cos(h) * this.side * gap, 0, p.position.z - Math.sin(h) * this.side * gap);
     const pull = clamp((this.t - 0.5) / 1.2, 0, 1);
     if (pull <= 0) return;
     const m = s.mass;
     const lv = s.body.linvel(), pv = p.body.linvel();
-    const k = 1.6 * pull, c = 2.2 * pull;
+    const k = 2.4 * pull, c = 3.6 * pull;
     s.body.addForce({ x: ((_a.x - s.position.x) * k - (lv.x - pv.x) * c) * m, y: 0, z: ((_a.z - s.position.z) * k - (lv.z - pv.z) * c) * m }, true);
     // Match headings (yaw torque), so the rails line up.
     let dh = h - s.heading;
@@ -111,8 +111,10 @@ export class Boarding {
     if (Math.abs(dh) > Math.PI / 2) dh += dh > 0 ? -Math.PI : Math.PI; // either end forward will do
     const av = s.body.angvel();
     s.body.addTorque({ x: 0, y: (dh * 2.5 - av.y * 2) * s.mass * s.design.L * s.design.L * 0.08 * pull, z: 0 }, true);
-    // Both ships lose way.
-    p.body.addForce({ x: -pv.x * p.mass * 1.2 * pull, y: 0, z: -pv.z * p.mass * 1.2 * pull }, true);
+    // Both ships lose way (the player's at once: she has let go her sheets and thrown the grapples).
+    p.body.addForce({ x: -pv.x * p.mass * 2.5, y: 0, z: -pv.z * p.mass * 2.5 }, true);
+    const pav = p.body.angvel();
+    p.body.addTorque({ x: 0, y: -pav.y * p.mass * p.design.L * p.design.L * 0.15, z: 0 }, true);
     if (this.playing && this.t > BOARD_TIME - 0.3 && !this.flashed) { this.flashed = true; this.flash?.(); }
     if (this.playing && this.t >= BOARD_TIME) {
       this.playing = false;
