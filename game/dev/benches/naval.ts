@@ -29,7 +29,7 @@ export default async function naval(engine: Engine, params: URLSearchParams) {
   vfx.ocean = ocean;
   if (params.get('post') !== '0') engine.add(new Post(engine));
   const audio = engine.add(new Audio(engine.camera, { tier: engine.quality.tier }));
-  const islands = new Islands();
+  const islands = new Islands(engine.scene, engine.physics, engine.quality, env, engine.camera);
   const navy = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands }));
   const player = navy.spawnPlayer('sloop', new THREE.Vector3(0, 0, 0), 0.3);
   player.sailLevel = 2;

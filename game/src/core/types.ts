@@ -179,6 +179,12 @@ export interface IslandInfo {
   anchorages: THREE.Vector3[];
   /** Level of danger 1..5 (enemy strength, loot value). */
   danger: number;
+  /** Shore cannon batteries (Fort Sovereign): gun-line centre and the direction the guns face (unit, XZ). */
+  batteries?: { pos: THREE.Vector3; dir: THREE.Vector3 }[];
+  /** Harbour (Blackwater Cove): where the player ship moors alongside the pier, its heading, and the shipyard. */
+  port?: { mooring: THREE.Vector3; mooringYaw: number; shipyard: THREE.Vector3 };
+  /** Named landmarks the dig clues refer to ('skull rock', 'old wreck', ...), for the map view. */
+  landmarks?: { name: string; pos: THREE.Vector3 }[];
 }
 
 /** The islands. Owned by world/islands.ts. */
@@ -195,6 +201,9 @@ export interface IslandsAPI {
   update(cameraPos: THREE.Vector3): void;
   /** Mark a dig site as dug so the hole stays. */
   setDug?(siteId: string): void;
+  /** Sea-floor height (m, R channel, half float) over the whole Reach, for the ocean's shallow-water colour.
+   * World (x, z) maps to uv = ((x - minX) / size, (z - minZ) / size). */
+  seabed?: { texture: THREE.Texture; minX: number; minZ: number; size: number };
 }
 
 export type Faction = 'player' | 'navy' | 'pirate' | 'merchant';

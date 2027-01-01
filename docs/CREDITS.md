@@ -13,6 +13,17 @@ Third-party assets used by the game. Everything here is CC0 or otherwise free fo
 | Manrope (interface font, self-hosted via next/font) | Mikhail Sharanda | SIL OFL 1.1 | https://fonts.google.com/specimen/Manrope |
 | Emblem, galleon and feature art, UI icons, key caps, charts (public/emblem.svg, components/site, components/ui) | Made for this game | Original | this repository |
 | Google "G" mark on the sign-in button | Google | Used per Google's sign-in branding guidelines | https://developers.google.com/identity/branding-guidelines |
+| Aerial Beach 01 texture (terrain sand, `public/assets/terrain/sand_*`) | Rob Tuytel (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/aerial_beach_01 |
+| Leafy Grass texture (terrain grass) | Charlotte Baglioni (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/leafy_grass |
+| Leaves Forest Ground texture (terrain jungle floor) | Dario Barresi, Dimitrios Savva (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/leaves_forest_ground |
+| Mud Forest texture (terrain mud / dirt) | eye-candy.xyz (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/mud_forest |
+| Aerial Rocks 02 texture (terrain rock, boulders) | Rob Tuytel (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/aerial_rocks_02 |
+| Dark Rock texture (volcanic basalt, black sand) | Amal Kumar (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/dark_rock |
+| Weathered Planks texture (island props: wood) | Dario Barresi, Dimitrios Savva (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/weathered_planks |
+| Castle Wall Slates texture (fort and town stone) | Rob Tuytel (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/castle_wall_slates |
+| Clay Roof Tiles texture (town roofs) | Amal Kumar (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/clay_roof_tiles |
+| Reed Roof 04 texture (thatch) | Rob Tuytel (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/reed_roof_04 |
+| Worn Plaster Wall texture (town plaster) | Dimitrios Savva (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/worn_plaster_wall |
 
 ## Audio
 
