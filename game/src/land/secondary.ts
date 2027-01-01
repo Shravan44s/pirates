@@ -55,8 +55,14 @@ function turn(bone: THREE.Object3D | undefined, axis: THREE.Vector3, angle: numb
   bone.updateMatrixWorld(true);
 }
 
+/** Bones the layer turns. */
+const TOUCHED = ['spine_01', 'spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r'] as const;
+
 export class Secondary {
   private readonly host: SecondaryHost;
+  /** Per touched bone: its pose before this layer and after it, last frame. Bones without a track in the playing clips
+   * keep whatever they were given, so the layer takes its own turn back off before adding this frame's. */
+  private readonly memo = TOUCHED.map(() => ({ before: new THREE.Quaternion(), after: new THREE.Quaternion(), set: false }));
   private readonly sx = new Spring(60, 7);
   private readonly sy = new Spring(80, 9);
   private readonly sz = new Spring(55, 6.5);
@@ -115,6 +121,19 @@ export class Secondary {
     if (d > 15 || h.swimming) return;
 
     const B = h.bones;
+    TOUCHED.forEach((n, i) => {
+      const b = B[n], m = this.memo[i];
+      if (!b) return;
+      if (m.set && b.quaternion.equals(m.after)) b.quaternion.copy(m.before);
+      m.before.copy(b.quaternion);
+    });
+    B.spine_01?.updateMatrixWorld(true);
+    this.apply(B, c, s, speed, dt);
+    TOUCHED.forEach((n, i) => { const b = B[n]; if (b) { this.memo[i].after.copy(b.quaternion); this.memo[i].set = true; } });
+  }
+
+  private apply(B: Record<string, THREE.Bone>, c: number, s: number, speed: number, dt: number) {
+    const h = this.host;
     // The body's lateral axis (+X of the character, its left) and its forward axis, in world space. Turning about the
     // lateral axis by a positive angle leans forward; about the forward axis, leans to the character's right.
     const lat = _lat.set(c, 0, -s), fwdAxis = _fwd.set(s, 0, c);

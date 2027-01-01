@@ -316,7 +316,7 @@ function epaulettes(b: GeoBuilder, fit: BodyFit) {
 }
 
 function coatSkirt(b: GeoBuilder, fit: BodyFit, y: number, trim: boolean) {
-  const bottom = 0.5, open = 0.42, vent = 0.04, N = 18, R = 8;
+  const bottom = 0.5, open = 0.42, vent = 0.04, N = 40, R = 10;
   for (const side of [1, -1]) {
     // One panel per side, from the front opening round to the back vent.
     const a0 = side * open, a1 = side * (Math.PI - vent);
@@ -326,6 +326,8 @@ function coatSkirt(b: GeoBuilder, fit: BodyFit, y: number, trim: boolean) {
       let r = 0;
       for (let k = 0; k <= 6; k++) r = Math.max(r, fit.torsoRadius(a, THREE.MathUtils.lerp(yy, y, k / 6)));
       r += 0.018 + Math.pow(v, 1.3) * 0.09 * (0.6 + 0.4 * Math.abs(Math.sin(a)));
+      // Pleats that open up towards the hem, deeper at the back where a long coat gathers.
+      r += Math.pow(v, 1.2) * (0.008 + 0.01 * Math.abs(Math.cos(a))) * Math.sin(a * 11 + side * 0.7);
       o.set(Math.sin(a) * r, yy, Math.cos(a) * r + fit.torsoZ);
     });
     if (side < 0) {

@@ -113,11 +113,21 @@ export default async function pirate(engine: Engine, params: URLSearchParams) {
   if (islands) { const isl = islands; engine.add({ update: () => isl.update(engine.camera.position) }); }
   let time = 0;
   let posed = false;
+  const walkby = params.get('walkby') === '1';
+  const homes = chars.map((c) => c.root.position.clone());
+  const runSpeed = Number(params.get('speed') ?? 4.5), R = 2.2;
   engine.add({
     update: (dt) => {
       time += dt;
       for (const c of chars) {
-        c.root.rotation.y = baseYaw + yaw + (spin ? Math.sin(time * 0.35) * 0.9 : 0);
+        if (walkby) {
+          // Round a circle: the turn and the speed show the lean and the swing of coats and hair.
+          const k = chars.indexOf(c), a = (time * runSpeed) / R + k * 1.3;
+          c.root.position.set(homes[k].x + Math.sin(a) * R, 0, homes[k].z + Math.cos(a) * R - R);
+          c.root.position.y = groundAt(c.root.position.x, c.root.position.z);
+          c.root.rotation.y = a + Math.PI / 2;
+          c.speed = runSpeed;
+        } else c.root.rotation.y = baseYaw + yaw + (spin ? Math.sin(time * 0.35) * 0.9 : 0);
         c.cameraDistance = c.root.position.distanceTo(engine.camera.position);
         // Loop one-shots so the clip keeps playing for screenshots.
         if (!posed && !gait && anim !== 'idle' && !c.isPlaying(anim)) c.play(anim, { fade: 0.2 });
