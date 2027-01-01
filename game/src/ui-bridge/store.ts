@@ -58,6 +58,10 @@ export interface HudState {
   ship: {
     name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;
     leftReady: number; rightReady: number; ammo: Ammo; crew: number; maxCrew: number; onFire: boolean; anchored: boolean;
+    /** Bow chasers loaded 0..1 (F / middle mouse). */
+    chaserReady?: number;
+    /** Arcade throttle 0..1 (hold W / S); sailLevel follows it in thirds. */
+    throttle?: number;
   };
   wind: { dir: number; speed: number };
   wallet: { gold: number; jewels: number; diamonds: number };
@@ -108,6 +112,13 @@ export interface HudState {
   hint?: { text: string; actions?: Action[] } | null;
   /** Cutscene caption (big cinematic title card), e.g. { title: 'Fort Sovereign', sub: 'The Armada’s pride' }. */
   caption?: { title: string; sub?: string } | null;
+  /**
+   * At sea: the enemy ship the player's guns are laid on (the naval system locks the nearest hostile in range).
+   * `side` is where she lies ('ahead' = the bow chasers bear); `ready` = that broadside is loaded.
+   */
+  shipTarget?: { name: string; cls: ShipClass; faction: string; hull: number; maxHull: number; dist: number; side: 'left' | 'right' | 'ahead'; ready: boolean } | null;
+  /** The player's shot just hit a ship (a new `id` each hit): flash a hit marker; `crit` = a big one; `kill` = she's done. */
+  hitMarker?: { id: number; damage: number; crit: boolean; kill: boolean } | null;
 }
 
 export const initialHud: HudState = {

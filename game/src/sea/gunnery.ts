@@ -201,7 +201,7 @@ export class Gunnery {
     const { vfx, audio } = this.ctx;
     const big = ship.arcade ? 1.35 : 1;
     vfx.emit('muzzle', pos, { dir, scale: (0.8 + ship.design.gun * 0.2) * big });
-    vfx.emit('cannonSmoke', pos, { dir, velocity: shipVel, scale: (0.9 + ship.design.gun * 0.15) * big });
+    vfx.emit('cannonSmoke', pos, { dir, velocity: shipVel, scale: 0.9 + ship.design.gun * 0.15 });
     audio.play('cannon_fire', { pos, rate: 0.82 + this.rng.next() * 0.2, volume: ship.arcade ? 1 : 0.9 });
     this.onShot?.({ ship, pos, dir, chaser });
   }
@@ -378,7 +378,8 @@ export class Gunnery {
   showArc(ship: Ship, side: Side, elevation: number, train = 0) {
     const guns = ship.guns(side);
     if (!guns.length) { this.hideArc(); return; }
-    this.gunRay(ship, guns[Math.floor(guns.length / 2)], elevation, _a, _b, Math.max(-MAX_TRAIN, Math.min(MAX_TRAIN, train)));
+    const lim = ship.arcade ? MAX_TRAIN_ASSIST : MAX_TRAIN;
+    this.gunRay(ship, guns[Math.floor(guns.length / 2)], elevation, _a, _b, Math.max(-lim, Math.min(lim, train)));
     const v = _b.multiplyScalar(MUZZLE_SPEED).add(ship.velocity(_c));
     const p = _a.clone();
     const cam = this.ctx.engine.camera.position;

@@ -1,109 +1,58 @@
 /**
- * Naval battle: the player's sloop against two Iron Armada ships and a merchant, on a wavy test sea.
- * Keyboard: A/D rudder, W/S sail level, hold Q / E to aim port / starboard (look up/down to range), release to fire,
- * Space anchor, R ammo, F board. Click for mouse look, wheel to zoom.
- *   ?hour=16  ?waves=0.7  ?wind=9
- * Robot test: --eval "__bench.robot()" lays a navy brig alongside and fires broadsides until it sinks (within ~30 s).
+ * Naval battle on the real ocean. The player's sloop (arcade handling) against Armada ships and a merchant.
+ * Keyboard: A/D rudder, hold W/S for sail, Q/E port/starboard broadside (auto-laid on the locked enemy), click fires
+ * the side the enemy is on, F or middle mouse bow chasers (or board a struck ship), hold right mouse for the arc,
+ * T skip/toggle the cinematic camera, Space anchor, R ammo. Click for mouse look, wheel to zoom.
+ *   ?scene=duel    one navy brig 180 m off the port beam (the one-minute fight test)
+ *   ?scene=fleet   (default) a brig, a frigate and a merchant
+ *   plus the seaWorld options (?hour ?wind ?cine=0 ?hud=0 ?isles=1)
+ * Player-style tests drive it with real key presses (game/dev/seaplay.mjs).
  */
-import * as THREE from 'three/webgpu';
 import type { Engine } from '@game/core/engine';
-import { Audio } from '@game/core/audio';
-import { Environment } from '@game/render/environment';
-import { Vfx } from '@game/render/vfx';
-import { Islands } from '@game/world/islands';
-import { Naval } from '@game/sea/naval';
 import type { Ship } from '@game/sea/ship';
-import { Ocean } from '@game/render/ocean';
-import { Post } from '@game/render/post';
-import { TestOcean } from '@game/sea/testOcean';
+import { OPEN_SEA, offset, seaWorld } from '../seaWorld';
 
 export default async function naval(engine: Engine, params: URLSearchParams) {
-  const env = engine.add(new Environment(engine.scene, engine));
-  env.setTimeOfDay(Number(params.get('hour') ?? 16.3));
-  if (params.get('wind')) env.windSpeed = Number(params.get('wind'));
-  // ?testsea=1 uses the ships agent's simple wave sea instead of the real ocean.
-  const ocean = params.get('testsea')
-    ? engine.add(new TestOcean(engine.scene, 3000, Number(params.get('waves') ?? 0.7)))
-    : engine.add(new Ocean(engine.scene, engine));
-  const vfx = engine.add(new Vfx(engine.scene, engine.camera, engine.quality));
-  vfx.ocean = ocean;
-  if (params.get('post') !== '0') engine.add(new Post(engine));
-  const audio = engine.add(new Audio(engine.camera, { tier: engine.quality.tier }));
-  const islands = new Islands(engine.scene, engine.physics, engine.quality, env, engine.camera);
-  const navy = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands }));
-  const player = navy.spawnPlayer('sloop', new THREE.Vector3(0, 0, 0), 0.3);
+  const w = seaWorld(engine, params);
+  const navy = w.naval;
+  const h = 0.3;
+  const player = navy.spawnPlayer('sloop', OPEN_SEA.clone(), h);
   player.sailLevel = 2;
-  const enemies: Ship[] = [
-    navy.spawn('brigantine', 'navy', new THREE.Vector3(160, 0, 330), Math.PI + 0.4, 2),
-    navy.spawn('frigate', 'navy', new THREE.Vector3(-260, 0, 420), Math.PI - 0.3, 2),
-    navy.spawn('brigantine', 'merchant', new THREE.Vector3(330, 0, -60), 1.4, 1),
-  ];
-  engine.canvas.addEventListener('click', () => engine.input.requestPointerLock());
+  const scene = params.get('scene') ?? 'fleet';
+  const enemies: Ship[] = [];
+  if (scene === 'duel') {
+    const b = navy.spawn('brigantine', 'navy', offset(OPEN_SEA, h, 30, 180), h + 0.2, 2);
+    navy.alarm(b);
+    enemies.push(b);
+  } else {
+    enemies.push(
+      navy.spawn('brigantine', 'navy', offset(OPEN_SEA, h, 330, 160), h + Math.PI + 0.4, 2),
+      navy.spawn('frigate', 'navy', offset(OPEN_SEA, h, 420, -260), h + Math.PI - 0.3, 2),
+      navy.spawn('brigantine', 'merchant', offset(OPEN_SEA, h, -60, 330), h + 1.4, 1),
+    );
+  }
 
   const log: string[] = [];
-  navy.onSunk = (s) => log.push(`sunk ${s.faction} ${s.cls} at ${engine.elapsed.toFixed(1)}s`);
+  const at = () => engine.elapsed.toFixed(1);
+  navy.onSinking = (s, by) => log.push(`sinking ${s.faction} ${s.cls} at ${at()}s${by ? ' (player)' : ''}`);
+  navy.onSurrender = (s) => log.push(`struck ${s.faction} ${s.cls} at ${at()}s`);
+  navy.onSunk = (s) => log.push(`sunk ${s.faction} ${s.cls} at ${at()}s`);
   navy.onLoot = (k, a) => log.push(`loot ${k} x${a}`);
-  navy.onBoardable = (s) => log.push(`boardable ${s.cls}`);
-  navy.onBoarded = (s) => log.push(`boarded ${s.cls}`);
-  navy.onPlayerSunk = () => log.push('player sunk');
-
-  // Robot: a navy brig alongside to port; the sloop fires its port broadside every 1.2 s (fast reload) until it sinks.
-  let robot: Ship | null = null;
-  let robotView: 'wide' | 'target' = 'wide';
-  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-  engine.add({
-    fixed: () => {
-      if (!robot) return;
-      const p = navy.player;
-      if (!p || robot.sunk) return;
-      p.hull = p.maxHull;
-      if (p.reload.left === 0 && robot.alive) {
-        const d = Math.hypot(robot.position.x - p.position.x, robot.position.z - p.position.z);
-        navy.fire(p, 'left', navy.gunnery.elevationFor(d, 1) ?? 0.05);
-        p.reload.left = 1.2;
-      }
-    },
-    update: (dt) => {
-      if (!robot || !navy.player) return;
-      const p = navy.player.position, t = robot.sunk ? camLook : robot.position;
-      // Cinematic robot camera: over the player's starboard quarter, looking past the sloop at the target.
-      camLook.lerp(t, robot.sunk ? 0 : 1 - Math.exp(-dt * 3));
-      const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz) || 1;
-      if (robotView === 'target') camPos.set(t.x - (dx / d) * 30 + (dz / d) * 16, 9, t.z - (dz / d) * 30 - (dx / d) * 16);
-      else camPos.set(p.x - (dx / d) * 30 - (dz / d) * 22, 16, p.z - (dz / d) * 30 + (dx / d) * 22);
-      engine.camera.position.copy(camPos);
-      engine.camera.lookAt(camLook.x, 4, camLook.z);
-    },
-  });
+  navy.onBoardable = (s) => log.push(`boardable ${s.cls} at ${at()}s`);
+  navy.onBoarded = (s, info) => log.push(`boarded ${s.cls} at ${at()}s crew ${info.crew} deck ${info.deck.toArray().map((v) => v.toFixed(1)).join(',')}`);
+  navy.onPlayerSunk = () => log.push(`player sunk at ${at()}s`);
 
   return {
-    env, ocean, naval: navy, player, enemies, log,
-    /** Start the robot broadside test. `view`: 'wide' (over the sloop) or 'target' (close on the brig's hull). */
-    robot(view: 'wide' | 'target' = 'wide') {
-      robotView = view;
-      const p = navy.player!;
-      const target = enemies[0];
-      const h = p.heading;
-      const port = new THREE.Vector3(Math.cos(h), 0, -Math.sin(h));
-      const pos = p.position.clone().addScaledVector(port, 85);
-      target.body.setTranslation({ x: pos.x, y: 0, z: pos.z }, true);
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h);
-      target.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-      target.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      p.sailLevel = 1;
-      target.sailLevel = 1;
-      robot = target;
-      camLook.copy(pos);
-      navy.camera.disable();
-      navy.setControlsEnabled(false);
-      return 'robot on';
-    },
-    /** A summary for robot tests. */
+    ...w, player, enemies, log,
+    /** A summary for tests (read-only). */
     status() {
+      const p = navy.player;
       return {
         t: +engine.elapsed.toFixed(1),
-        ships: navy.ships.map((s) => ({ cls: s.cls, faction: s.faction, hull: Math.round(s.hull), sails: +s.sails.toFixed(2), crew: Math.round(s.crew), speed: +s.speed.toFixed(1), sinking: s.sinking, surrendered: s.surrendered, ai: navy.aiState(s), y: +s.position.y.toFixed(2), pos: [Math.round(s.position.x), Math.round(s.position.z)] })),
-        loot: navy.loot.count, balls: navy.gunnery.inFlight, log,
+        player: p ? { hull: Math.round(p.hull), speed: +p.speed.toFixed(1), throttle: +p.throttle.toFixed(2), heading: +p.heading.toFixed(3), roll: +p.roll.toFixed(3), reload: { ...p.reload } } : null,
+        lock: navy.lock ? navy.lock.cls : null,
+        ships: navy.ships.filter((s) => s !== p).map((s) => ({ cls: s.cls, faction: s.faction, hull: Math.round(s.hull), max: s.maxHull, crew: Math.round(s.crew), speed: +s.speed.toFixed(1), sinking: s.sinking, surrendered: s.surrendered, boarded: s.boarded, ai: navy.aiState(s), dist: p ? Math.round(s.position.distanceTo(p.position)) : 0, fires: s.fires.length })),
+        balls: navy.gunnery.inFlight, shot: navy.camera.inShot, log,
       };
     },
   };

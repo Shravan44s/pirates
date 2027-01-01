@@ -47,6 +47,8 @@ export class ShipCamera {
   cinematic = true;
   /** The ship's top speed (m/s), so the speed effects know what "fast" is. Set by the naval system. */
   topSpeed = 20;
+  /** The enemy being fought: when the player leaves the mouse alone, the camera swings to keep her in the frame. */
+  foe: Ship | null = null;
   /** Called when a cinematic shot starts / ends (letterbox bars). */
   onCinematic?: (on: boolean) => void;
 
@@ -58,6 +60,8 @@ export class ShipCamera {
   private aimBlend = 0;
   private readonly want = new THREE.Vector3();
   private fov = BASE_FOV;
+  private foeBlend = 0;
+  private shotFov = BASE_FOV;
   private speedK = 0;
   private time = 0;
   /** Gun kick: an offset (m) that springs back. */
@@ -152,7 +156,7 @@ export class ShipCamera {
     // Over the quarter, angled along the broadside, so the arc crosses the screen instead of hiding behind the sails.
     if (this.aimSide && this.idle > 0.6) this.yawOffset = dampAngle(this.yawOffset, this.aimSide * AIM_YAW, 3, dt);
     else if (!this.aimSide && this.idle > 2.5) {
-      this.yawOffset = dampAngle(this.yawOffset, 0, 0.9, dt);
+      this.yawOffset = dampAngle(this.yawOffset, this.foeYaw(s), 0.9, dt);
     }
     // Speed: 0 at rest .. 1 at top speed.
     this.speedK = damp(this.speedK, clamp(s.speed / this.topSpeed, 0, 1), 2, dt);
@@ -169,12 +173,23 @@ export class ShipCamera {
     const lead = this.aimBlend * (L * 1.5 + 30);
     // Look a little ahead of the bow at speed.
     const ahead = fast * L * 0.6;
-    const fx = root.position.x + Math.sin(sideYaw) * lead + Math.sin(this.shipYaw) * ahead;
-    const fz = root.position.z + Math.cos(sideYaw) * lead + Math.cos(this.shipYaw) * ahead;
+    let fx = root.position.x + Math.sin(sideYaw) * lead + Math.sin(this.shipYaw) * ahead;
+    let fz = root.position.z + Math.cos(sideYaw) * lead + Math.cos(this.shipYaw) * ahead;
+    // In a fight, centre the frame between the two ships (so both are in view).
+    const foe = this.foe;
+    this.foeBlend = damp(this.foeBlend, foe && foe.alive && !this.aimSide && this.idle > 2.5 && foe.position.distanceTo(s.position) < 380 ? 1 : 0, 1.5, dt);
+    let foeDist = 0;
+    if (foe && this.foeBlend > 0.001) {
+      const k = this.foeBlend * 0.3;
+      fx += (foe.position.x - root.position.x) * k;
+      fz += (foe.position.z - root.position.z) * k;
+      foeDist = foe.position.distanceTo(s.position) * k;
+    }
     if (!this.snapped) this.focus.set(fx, fy, fz);
     this.focus.set(damp(this.focus.x, fx, 12, dt), damp(this.focus.y, fy, 4, dt), damp(this.focus.z, fz, 12, dt));
     this.yaw = this.shipYaw + this.yawOffset;
-    const dist = L * this.zoom * (1 - fast * 0.18) + 8;
+    // Pulled back by as much as the focus moved towards the foe, so our own ship stays in the foreground.
+    const dist = L * this.zoom * (1 - fast * 0.18) + 8 + foeDist;
     const cp = Math.cos(this.pitch);
     const want = this.want.set(
       this.focus.x - Math.sin(this.yaw) * cp * (dist + lead),
@@ -212,9 +227,17 @@ export class ShipCamera {
     this.lookNow.lerpVectors(this.focus, this.shotLook, k);
     cam.lookAt(this.lookNow);
     // Field of view widens with speed (and a touch on gun kick).
-    const wantFov = BASE_FOV + fast * 12 + Math.min(4, this.kickVel.length() * 0.6) + (this.shot?.kind === 'glamour' ? -8 : 0);
-    this.fov = damp(this.fov, wantFov, 3, dt);
+    const freeFov = BASE_FOV + fast * 12 + Math.min(4, this.kickVel.length() * 0.6);
+    const wantFov = freeFov + (this.shotFov - freeFov) * k;
+    this.fov = damp(this.fov, wantFov, 5, dt);
     if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+  }
+
+  /** Yaw offset that keeps the foe in frame: look part-way round towards her (0 with no foe). */
+  private foeYaw(s: Ship) {
+    const f = this.foe;
+    if (!f || !f.alive || f.position.distanceTo(s.position) > 380) return 0;
+    return clamp(s.bearingTo(f.position) * 0.8, -1.9, 1.9);
   }
 
   /** Where the cinematic camera wants to be this frame (shotPos / shotLook), smoothed. */
@@ -228,21 +251,25 @@ export class ShipCamera {
     const ease = e * e * (3 - 2 * e);
     const first = this.shotBlend < 0.02;
     if (s.kind === 'broadside') {
-      // From low off the bow on the firing side, looking down the line of guns, swinging out over the quarter to
-      // watch the shots fly and land.
+      // Low off the bow on the firing side, looking back down the line of guns as they ripple; then rising along
+      // that side, over the smoke, to watch the shots land through a long lens.
       const tp = s.b && s.b.alive ? s.b.position : _c.set(a.position.x + px * 150, 0, a.position.z + pz * 150);
-      const sw = ease;
+      const w = clamp((e - 0.22) / 0.5, 0, 1);
+      const sw = w * w * (3 - 2 * w);
+      const out = a.design.B * 0.5;
       _a.set(
-        a.position.x + fx * L * (0.75 - sw * 1.3) + px * (a.design.B * 0.5 + 6 + sw * 4) - px * sw * L * 0.6,
-        2.6 + sw * (L * 0.35 + 3),
-        a.position.z + fz * L * (0.75 - sw * 1.3) + pz * (a.design.B * 0.5 + 6 + sw * 4) - pz * sw * L * 0.6,
+        a.position.x + fx * L * (0.95 - sw * 1.85) + px * (out + 11 - sw * 6),
+        3.2 + sw * (L * 0.5 + 6),
+        a.position.z + fz * L * (0.95 - sw * 1.85) + pz * (out + 11 - sw * 6),
       );
-      _b.set(a.position.x + px * 8, 2.5, a.position.z + pz * 8).lerp(_c.set(tp.x, 3, tp.z), clamp(sw * 1.4 - 0.1, 0, 1));
+      _b.set(a.position.x + px * out - fx * L * 0.15, 2.6, a.position.z + pz * out - fz * L * 0.15).lerp(_c.set(tp.x, tp.y + 3, tp.z), sw);
+      this.shotFov = BASE_FOV - sw * 26;
     } else if (s.kind === 'glamour') {
       const ang = s.spin + 0.35 + ease * 0.9;
       const r = L * 1.6 + 22;
       _a.set(a.position.x + Math.sin(ang) * r, 3 + L * 0.12, a.position.z + Math.cos(ang) * r);
       _b.set(a.position.x, a.position.y + L * 0.15, a.position.z);
+      this.shotFov = BASE_FOV - 10;
     } else {
       const b = s.b ?? a;
       _c.addVectors(a.position, b.position).multiplyScalar(0.5);
@@ -250,6 +277,7 @@ export class ShipCamera {
       const ang = h + s.side * (Math.PI * 0.5) + Math.PI * 0.25 - ease * 0.5;
       _a.set(_c.x + Math.sin(ang) * r, L * 0.9 + 10 - ease * L * 0.3, _c.z + Math.cos(ang) * r);
       _b.set(_c.x, 3, _c.z);
+      this.shotFov = BASE_FOV - 5;
     }
     if (first) { this.shotPos.copy(_a); this.shotLook.copy(_b); return; }
     this.shotPos.set(damp(this.shotPos.x, _a.x, 6, dt), damp(this.shotPos.y, _a.y, 6, dt), damp(this.shotPos.z, _a.z, 6, dt));

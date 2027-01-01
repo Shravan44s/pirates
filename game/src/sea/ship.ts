@@ -256,6 +256,8 @@ export class Ship {
     // Arcade: hard acceleration, and dropping the sails brakes hard too (S stops her in a few seconds).
     let ax = 0, az = (cf * vT * vT + 0.04 * vT - drag) * (arcade ? (vf > vT ? 2 : 3.5) : 1);
     if (this.anchored) az -= vf * 1.6;
+    // Arcade brakes: with the sails in she slows in a few seconds, not a minute.
+    if (arcade && vf > vT + 1) az -= (vf - vT) * 0.45;
     // Lateral resistance of the keel (and leeway from the wind).
     const portX = _r.set(1, 0, 0).applyQuaternion(_q);
     const windSide = wd.x * portX.x + wd.y * portX.z; // + wind blows towards port
@@ -373,7 +375,7 @@ export class Ship {
         const side = this.arcade ? (this.rng.chance(0.5) ? 1 : -1) : 0;
         _p.set(side * d.B * 0.35, 0.4, d.L * (this.arcade ? 0.42 : 0.48)).applyQuaternion(root.quaternion).add(root.position);
         _w.set(side * 0.6, 0.5, 1).applyQuaternion(root.quaternion);
-        this.ctx.vfx.emit('spray', _p, { dir: this.arcade ? _w : _f, scale: clamp(sp / (this.arcade ? 14 : 10), 0.4, this.arcade ? 1.8 : 1.2) });
+        this.ctx.vfx.emit('spray', _p, { dir: this.arcade ? _w : _f, scale: clamp(sp / (this.arcade ? 18 : 10), 0.4, 1.2) });
       }
     }
   }
