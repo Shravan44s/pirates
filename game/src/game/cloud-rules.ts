@@ -4,8 +4,8 @@
  * with or without Supabase. supabase/tests/parity.test.ts checks these against the SQL and against data.ts.
  * No browser or Node APIs here: the clock and the random seed are passed in.
  */
-import { AMMO, ISLANDS, LOOT, SHIPS, START, UPGRADES } from '../story/data';
-import type { AmmoId, LootKind, ShipClass, UpgradeTrack } from '../story/data';
+import { AMMO, ISLANDS, LOOT, SHIPS, START, TASK_REWARDS, UPGRADES } from '../story/data';
+import type { AmmoId, LootKind, ShipClass, TaskKind, UpgradeTrack } from '../story/data';
 
 export interface Wallet { gold: number; jewels: number; diamonds: number }
 export type Price = Wallet;
@@ -81,6 +81,8 @@ export const RULES = {
   import_gold: 20000,
   import_jewels: 10,
   import_diamonds: 3,
+  task_after_start: 45,
+  tasks_per_hour: 20,
 } as const;
 
 /**
@@ -112,6 +114,10 @@ const has = <K extends string>(o: Record<K, unknown>, k: string): k is K => Obje
 export const isShipClass = (v: unknown): v is ShipClass => typeof v === 'string' && has(SHIPS, v);
 export const isAmmo = (v: unknown): v is AmmoId => typeof v === 'string' && has(AMMO, v);
 export const isTrack = (v: unknown): v is UpgradeTrack => typeof v === 'string' && has(UPGRADES, v);
+export const isTaskKind = (v: unknown): v is TaskKind => typeof v === 'string' && has(TASK_REWARDS, v);
+/** Operation ids of side tasks start with their kind; every other id (except these) is a story chapter. */
+export const SIDE_OP = /^(bounty|rescue|delivery|fragments|legend|daily|patrol|c)(-|$)/;
+export const taskPrice = (k: TaskKind): Price => ({ gold: TASK_REWARDS[k].gold, jewels: TASK_REWARDS[k].jewels, diamonds: TASK_REWARDS[k].diamonds });
 export const isLootKind = (v: unknown): v is LootKind => typeof v === 'string' && has(LOOT, v);
 
 export const dangerOf = (island: string) => ISLANDS.find((i) => i.id === island)?.danger ?? null;
@@ -151,8 +157,10 @@ export function cleanName(n: string | null | undefined): string | null {
 export const freshWallet = (): Wallet => ({ gold: RULES.start_gold, jewels: 0, diamonds: 0 });
 export const freshOwned = (): Owned => ({
   ships: [START.ship], ship: START.ship, ammo: ['round'],
-  upgrades: { hull: 0, sails: 0, cannons: 0, crew: 0, blade: 0, pistol: 0, vitality: 0 },
+  upgrades: freshUpgrades(),
 });
+/** Every track at level 0. */
+export const freshUpgrades = (): Record<UpgradeTrack, number> => Object.fromEntries(Object.keys(UPGRADES).map((t) => [t, 0])) as Record<UpgradeTrack, number>;
 export const freshStats = (): Stats => ({ plunder: 0, shipsSunk: 0, digs: 0, runs: 0, playSeconds: 0 });
 
 /** Size of a save the way the database measures it (UTF-8 bytes of its JSON). */
@@ -173,6 +181,8 @@ export interface LocalData extends Economy {
   events: [string, number][];
   /** Accounts this guest progress was already brought into. */
   importedTo: string[];
+  /** Operation ids whose task reward was paid (story and daily pay once per id). */
+  paidTasks?: string[];
 }
 
 export const freshLocal = (): LocalData => ({
@@ -185,7 +195,10 @@ export const freshLocal = (): LocalData => ({
  * `seed` a whole number 1..MAX_SEED, `id` a fresh run id.
  */
 export class LocalEconomy {
-  constructor(public data: LocalData, private now: () => number = Date.now) {}
+  constructor(public data: LocalData, private now: () => number = Date.now) {
+    // Saves from before a track existed have no level for it.
+    data.owned.upgrades = { ...freshUpgrades(), ...data.owned.upgrades };
+  }
 
   private economy(): Economy {
     const { wallet, owned } = this.data;
@@ -309,12 +322,36 @@ export class LocalEconomy {
   buyUpgrade(track: string, level?: number | null): Answer {
     if (!this.allow('shop', RULES.shop_per_minute, 60)) return this.refuse('busy', 'shop');
     if (!isTrack(track)) return this.refuse('rejected', 'unknown');
-    const cur = this.data.owned.upgrades[track];
+    const cur = this.data.owned.upgrades[track] ?? 0;
     if (cur >= 5) return this.refuse('rejected', 'max-level');
     if (level !== undefined && level !== null && level !== cur + 1) return this.refuse('rejected', 'level');
     if (!this.pay(upgradePrice(track, cur + 1))) return this.refuse('rejected', 'not-enough');
     this.data.owned.upgrades[track] = cur + 1;
     return { status: 'ok', level: cur + 1, ...this.economy() };
+  }
+
+  /** Same as pirates_complete_task: pays a finished task once, and closes its run as a success. */
+  completeTask(runId: string, kind: string): Answer {
+    if (!this.allow('reward', RULES.rewards_per_minute, 60)) return this.refuse('busy', 'rewards');
+    if (!isTaskKind(kind)) return this.refuse('rejected', 'unknown');
+    const [r, why] = this.liveRun(runId);
+    if (why || !r) return this.refuse('rejected', why ?? 'no-run');
+    const paid = this.data.paidTasks ?? (this.data.paidTasks = []);
+    if (kind === 'story' ? SIDE_OP.test(r.op) : !new RegExp(`^${kind}(-|$)`).test(r.op)) return this.refuse('rejected', 'not-in-run');
+    if ((kind === 'story' || kind === 'daily' || kind === 'legend') && paid.includes(r.op)) return this.refuse('rejected', 'claimed');
+    if (this.since(r.startedAt) < RULES.task_after_start) return this.refuse('rejected', 'too-fast');
+    if (this.recent('task', 3600) >= RULES.tasks_per_hour) return this.refuse('rejected', 'cap');
+    const secs = Math.min(Math.max(this.since(r.startedAt), 0), RULES.run_seconds);
+    r.state = 'success';
+    r.finishedAt = this.now();
+    paid.push(r.op);
+    if (paid.length > 400) paid.splice(0, paid.length - 400);
+    this.data.events.push(['task', this.now()]);
+    const reward = taskPrice(kind);
+    this.credit(reward);
+    this.data.stats.playSeconds += Math.round(secs);
+    this.data.stats.runs += 1;
+    return { status: 'ok', reward, run: this.runInfo(r), stats: this.stats(), ...this.economy() };
   }
 
   buyShip(cls: string): Answer {

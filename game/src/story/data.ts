@@ -35,12 +35,21 @@ export const SHIPS: Record<ShipClass, ShipSpec> = {
   manowar: { id: 'manowar', name: "Man-o'-War", blurb: 'The terror of the Reach. Three decks of guns.', price: 90000, hull: 700, speed: 12.5, turn: 0.4, gunsPerSide: 24, crew: 70, cargo: 90, length: 50, masts: 3 },
 };
 
-export type UpgradeTrack = 'hull' | 'sails' | 'cannons' | 'crew' | 'blade' | 'pistol' | 'vitality';
+export type UpgradeTrack =
+  | 'hull' | 'sails' | 'cannons' | 'crew' | 'blade' | 'pistol' | 'vitality'
+  | 'musket' | 'blunderbuss' | 'grenades' | 'cargo' | 'figurehead' | 'gear';
+
+/** Tracks that start at level 0 = not owned yet (level 1 buys the weapon). */
+export const UNLOCK_TRACKS: UpgradeTrack[] = ['musket', 'blunderbuss', 'grenades'];
 
 export interface UpgradeLevel { gold: number; jewels?: number; diamonds?: number; label: string }
 
-/** Five levels per track. Effects: hull +15% HP/level, sails +5% speed & +8% turn, cannons -10% reload & +10% damage,
- * crew +20% crew (faster reload/repair), blade +15% sword damage, pistol +1 shot & faster reload, vitality +20 HP. */
+/**
+ * Five levels per track. Effects: hull +15% HP/level, sails +5% speed & +8% turn, cannons -10% reload & +10% damage,
+ * crew +20% crew (faster reload/repair), blade +15% sword damage, pistol +1 shot & faster reload, vitality +20 HP.
+ * musket / blunderbuss / grenades: level 1 buys the weapon, then see WEAPONS. cargo +25% hold, figurehead +8% crew morale
+ * (faster repairs, enemies strike colours sooner), gear: captain's kit (see GEAR).
+ */
 export const UPGRADES: Record<UpgradeTrack, { name: string; levels: UpgradeLevel[] }> = {
   hull: { name: 'Hull plating', levels: [
     { gold: 800, label: 'Oak planking' }, { gold: 2000, label: 'Double planking' }, { gold: 4500, jewels: 2, label: 'Copper sheathing' },
@@ -63,7 +72,79 @@ export const UPGRADES: Record<UpgradeTrack, { name: string; levels: UpgradeLevel
   vitality: { name: 'Captain', levels: [
     { gold: 500, label: 'Sea legs' }, { gold: 1300, label: 'Scarred' }, { gold: 3000, jewels: 2, label: 'Hardened' },
     { gold: 6000, jewels: 4, label: 'Unbreakable' }, { gold: 11000, diamonds: 2, label: 'Legend' }] },
+  musket: { name: 'Musket', levels: [
+    { gold: 1200, label: 'Sea-service musket' }, { gold: 2600, label: 'Steady stock' }, { gold: 5000, jewels: 2, label: 'Rifled barrel' },
+    { gold: 9000, jewels: 4, label: "Marksman's long rifle" }, { gold: 15000, diamonds: 2, label: 'Hawkeye' }] },
+  blunderbuss: { name: 'Blunderbuss', levels: [
+    { gold: 1500, label: 'Brass blunderbuss' }, { gold: 3200, label: 'Flared muzzle' }, { gold: 6000, jewels: 2, label: 'Double barrel' },
+    { gold: 10000, jewels: 4, label: "Dragon's mouth" }, { gold: 16000, diamonds: 2, label: 'Thunder-bore' }] },
+  grenades: { name: 'Grenades', levels: [
+    { gold: 800, label: 'Powder flasks' }, { gold: 2000, label: 'Iron grenades' }, { gold: 4200, jewels: 2, label: 'Fire pots' },
+    { gold: 8000, jewels: 4, label: 'Thunder pots' }, { gold: 14000, diamonds: 2, label: "Hale's Bane" }] },
+  cargo: { name: 'Cargo hold', levels: [
+    { gold: 600, label: 'Lashed crates' }, { gold: 1500, label: 'Extra hold' }, { gold: 3500, jewels: 1, label: "Smuggler's compartments" },
+    { gold: 7000, jewels: 3, label: 'Deep hold' }, { gold: 12000, diamonds: 2, label: 'Treasure vault' }] },
+  figurehead: { name: 'Figurehead', levels: [
+    { gold: 1000, label: 'Carved gull' }, { gold: 2500, label: 'Sea serpent' }, { gold: 5000, jewels: 2, label: 'Golden mermaid' },
+    { gold: 9000, jewels: 4, label: 'Kraken' }, { gold: 16000, diamonds: 2, label: 'Crowned skull' }] },
+  gear: { name: "Captain's gear", levels: [
+    { gold: 700, label: 'Sea boots' }, { gold: 1800, label: 'Buff coat' }, { gold: 4000, jewels: 2, label: 'Tricorn of command' },
+    { gold: 7500, jewels: 4, label: 'Powder bandolier' }, { gold: 13000, diamonds: 2, label: "Admiral's coat" }] },
 };
+
+/** Hand weapons on land. Values at level 1; each further level: +12% damage, -8% reload, +8% range. */
+export type WeaponId = 'cutlass' | 'pistol' | 'musket' | 'blunderbuss' | 'grenade';
+export const WEAPONS: Record<WeaponId, { name: string; track: UpgradeTrack; damage: number; reload: number; range: number; shots: number; blurb: string }> = {
+  cutlass: { name: 'Cutlass', track: 'blade', damage: 22, reload: 0, range: 2.2, shots: 0, blurb: 'Fast combos. Parry to stagger.' },
+  pistol: { name: 'Flintlock pistol', track: 'pistol', damage: 45, reload: 2.2, range: 25, shots: 1, blurb: 'One sure shot, quick to reload.' },
+  musket: { name: 'Musket', track: 'musket', damage: 80, reload: 3.4, range: 60, shots: 1, blurb: 'Long range. Aim, fire, reload.' },
+  blunderbuss: { name: 'Blunderbuss', track: 'blunderbuss', damage: 18, reload: 3, range: 12, shots: 8, blurb: 'A spray of shot. Clears a crowd.' },
+  grenade: { name: 'Grenade', track: 'grenades', damage: 90, reload: 6, range: 20, shots: 1, blurb: 'Throw, and stand well back.' },
+};
+/** Weapon stats at an upgrade level (1..5). */
+export function weaponAt(id: WeaponId, level: number) {
+  const w = WEAPONS[id], l = Math.max(0, Math.min(5, level) - 1);
+  return { ...w, damage: w.damage * (1 + 0.12 * l), reload: w.reload * (1 - 0.08 * l), range: w.range * (1 + 0.08 * l) };
+}
+
+/** What finishing a task pays (checked by pirates_complete_task). Kind 'story' pays once per chapter operation. */
+export type TaskKind = 'story' | 'bounty' | 'rescue' | 'delivery' | 'fragments' | 'legend' | 'daily';
+export const TASK_REWARDS: Record<TaskKind, { gold: number; jewels: number; diamonds: number; xp: number; name: string }> = {
+  story: { gold: 600, jewels: 0, diamonds: 0, xp: 400, name: 'Story' },
+  bounty: { gold: 450, jewels: 0, diamonds: 0, xp: 220, name: 'Bounty' },
+  rescue: { gold: 400, jewels: 0, diamonds: 0, xp: 200, name: 'Rescue' },
+  delivery: { gold: 350, jewels: 0, diamonds: 0, xp: 160, name: 'Delivery' },
+  fragments: { gold: 500, jewels: 1, diamonds: 0, xp: 260, name: 'Map fragments' },
+  legend: { gold: 2500, jewels: 3, diamonds: 1, xp: 900, name: 'Legendary hunt' },
+  daily: { gold: 300, jewels: 1, diamonds: 0, xp: 150, name: 'Daily job' },
+};
+
+/**
+ * The five chapters. Each opens islands, ends with a boss, and unlocks something. `ops` are the story operation ids of
+ * game/src/game/operations.ts in order.
+ */
+export const ACTS = [
+  { n: 1, title: 'Marooned', sub: 'A wreck, a shovel and a second chance.', islands: ['gulls-rest', 'blackwater'], ops: ['marooned', 'haven'], boss: 'Gentleman Crake', unlock: 'The shipyard at Blackwater Cove' },
+  { n: 2, title: 'Blood in the Water', sub: 'Make a name among the cutthroats.', islands: ['smugglers-key'], ops: ['first-blood', 'smugglers-debt'], boss: 'Mother Silt', unlock: 'Musket and the Brigantine' },
+  { n: 3, title: 'Fire and Silver', sub: "Strike at the Armada's purse.", islands: ['ashfall', 'bonewater'], ops: ['silver-convoy', 'ashfall-heart', 'bones-of-the-reef'], boss: 'Commodore Vane', unlock: 'Grenades and fire shot' },
+  { n: 4, title: 'The Sovereign', sub: 'Storm the fortress no pirate has taken.', islands: ['fort-sovereign', 'emerald-crest'], ops: ['storm-the-sovereign', 'emerald-vault'], boss: 'Colonel Marsh', unlock: 'The Frigate and the Legendary hunts' },
+  { n: 5, title: 'The Drowned Crown', sub: 'Into the storm, for the crown of the sea.', islands: ['storms-eye'], ops: ['drowned-crown'], boss: 'Admiral Hale', unlock: 'Pirate King' },
+] as const;
+
+/** Captain rank 1..20: XP needed to reach each rank, its title, and what it unlocks. */
+export const RANKS: { xp: number; title: string; reward: string }[] = Array.from({ length: 20 }, (_, i) => {
+  const titles = ['Castaway', 'Deckhand', 'Powder Monkey', 'Able Seaman', 'Gunner', 'Bosun', 'Quartermaster', 'First Mate', 'Sea Dog',
+    'Corsair', 'Buccaneer', 'Privateer', 'Raider', 'Sea Wolf', 'Captain', 'Commodore', 'Dread Captain', 'Scourge of the Reach', 'Sea Lord', 'Pirate King'];
+  const rewards = ['', '+1 crew follows you ashore', 'Treasure map shows a smaller circle', '+10% dig speed', '+1 crew ashore', 'Faster reloads (5%)',
+    'Cheaper repairs', '+1 crew ashore', 'Treasure sense: hot/cold reaches further', '+10% sword damage', 'Black sails (look)', '+1 crew ashore',
+    'Faster reloads (5%)', 'Wolf figurehead (look)', '+10% max health', 'Allied ship joins your fleet', 'Golden cutlass (look)', '+1 allied ship',
+    'Crimson coat (look)', 'Crown of the Reach (look)'];
+  return { xp: i === 0 ? 0 : Math.round(300 * i ** 1.6), title: titles[i], reward: rewards[i] };
+});
+/** XP for each activity. */
+export const XP = { dig: 60, sink: 80, kill: 15, board: 120, search: 5, firstVisit: 100 } as const;
+/** Rank (1..20) for an XP total. */
+export const rankOf = (xp: number) => RANKS.reduce((r, x, i) => (xp >= x.xp ? i + 1 : r), 1);
 
 export type AmmoId = 'round' | 'chain' | 'grape' | 'fire';
 export const AMMO: Record<AmmoId, { name: string; blurb: string; price: number; hull: number; sails: number; crew: number; fire: number }> = {

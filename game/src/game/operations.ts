@@ -14,7 +14,7 @@ export interface OpDef {
   island: string;
   kind: OpKind;
   /** Story order; contracts have none. */
-  act?: 1 | 2 | 3;
+  act?: 1 | 2 | 3 | 4 | 5;
   requires?: string[];
   /** treasure: chests to dig. sink/convoy: ships to defeat. assault: enemies to defeat on land. */
   count?: number;
@@ -44,50 +44,50 @@ export const STORY: OpDef[] = [
     outro: [['Shipwright Tamsin', 'That sloop\'s held together with prayer. Bring me gold and I\'ll make her fly.']],
   },
   {
-    id: 'first-blood', act: 1, requires: ['haven'], title: 'First Blood at Sea', island: 'gulls-rest', kind: 'sink', count: 1,
+    id: 'first-blood', act: 2, requires: ['haven'], title: 'First Blood at Sea', island: 'gulls-rest', kind: 'sink', count: 1,
     blurb: 'An Armada patrol sloop has been hunting smugglers off Gull\'s Rest. Sink it before it reports you.',
     reward: 'Gold, notoriety', fleet: [{ cls: 'sloop', faction: 'navy', level: 1, name: 'HMS Diligent' }],
     intro: [['Quartermaster Rook', 'Armada colours on the horizon. Run out the guns. Broadside when she\'s abeam.']],
     outro: [['Bosun Mags', 'She\'s going down! The Armada will know our name now.']],
   },
   {
-    id: 'smugglers-debt', act: 1, requires: ['haven'], title: 'Smuggler\'s Debt', island: 'smugglers-key', kind: 'treasure', count: 2,
+    id: 'smugglers-debt', act: 2, requires: ['haven'], title: 'Smuggler\'s Debt', island: 'smugglers-key', kind: 'treasure', count: 2,
     blurb: 'The cutthroats of Smuggler\'s Key sit on a stolen stash. Fight through their camp and dig it up.',
     reward: 'Gold and jewels', guards: { kind: 'pirate', count: 4, level: 2 },
     intro: [['Quartermaster Rook', 'Fog\'s thick as soup. Keep your blade close.']],
   },
   {
-    id: 'silver-convoy', act: 2, requires: ['first-blood', 'smugglers-debt'], title: 'The Silver Convoy', island: 'ashfall', kind: 'convoy', count: 2,
+    id: 'silver-convoy', act: 3, requires: ['first-blood', 'smugglers-debt'], title: 'The Silver Convoy', island: 'ashfall', kind: 'convoy', count: 2,
     blurb: 'Two Armada merchantmen carry silver past Ashfall under a brigantine escort. Take the silver.',
     reward: 'A fortune in silver',
     fleet: [{ cls: 'galleon', faction: 'merchant', level: 2 }, { cls: 'brigantine', faction: 'merchant', level: 2 }, { cls: 'brigantine', faction: 'navy', level: 2 }],
     intro: [['Isolde Ravenscar', 'You\'re the one sinking Hale\'s sloops? Then you\'ll want his silver. Don\'t be late.']],
   },
   {
-    id: 'ashfall-heart', act: 2, requires: ['silver-convoy'], title: 'Ashfall\'s Heart', island: 'ashfall', kind: 'treasure', count: 2,
+    id: 'ashfall-heart', act: 3, requires: ['silver-convoy'], title: 'Ashfall\'s Heart', island: 'ashfall', kind: 'treasure', count: 2,
     blurb: 'A relic of the old kings lies on the slopes of the volcano. The Armada has a camp on the black sand.',
     reward: 'A relic of the Crown', guards: { kind: 'marine', count: 5, level: 3 },
   },
   {
-    id: 'bones-of-the-reef', act: 2, requires: ['silver-convoy'], title: 'Bones of the Reef', island: 'bonewater', kind: 'treasure', count: 3,
+    id: 'bones-of-the-reef', act: 3, requires: ['silver-convoy'], title: 'Bones of the Reef', island: 'bonewater', kind: 'treasure', count: 3,
     blurb: 'A hundred wrecks and their cargo. Ravenscar\'s rivals guard the best of it.',
     reward: 'Gems and gold', guards: { kind: 'pirate', count: 5, level: 3 },
     fleet: [{ cls: 'brigantine', faction: 'pirate', level: 3 }],
   },
   {
-    id: 'storm-the-sovereign', act: 2, requires: ['ashfall-heart', 'bones-of-the-reef'], title: 'Storm the Sovereign', island: 'fort-sovereign', kind: 'assault', count: 6,
+    id: 'storm-the-sovereign', act: 4, requires: ['ashfall-heart', 'bones-of-the-reef'], title: 'Storm the Sovereign', island: 'fort-sovereign', kind: 'assault', count: 6,
     blurb: 'Sink the fort\'s guard frigate, land under its guns and take the Commodore\'s piece of the map.',
     reward: 'A piece of the Crown map', fleet: [{ cls: 'frigate', faction: 'navy', level: 4, name: 'HMS Resolute' }],
     guards: { kind: 'marine', count: 6, level: 4 },
     intro: [['Isolde Ravenscar', 'Fort Sovereign. Hale\'s pride. Break it and the whole Reach rises with you.']],
   },
   {
-    id: 'emerald-vault', act: 3, requires: ['storm-the-sovereign'], title: 'The Emerald Vault', island: 'emerald-crest', kind: 'treasure', count: 3,
+    id: 'emerald-vault', act: 4, requires: ['storm-the-sovereign'], title: 'The Emerald Vault', island: 'emerald-crest', kind: 'treasure', count: 3,
     blurb: 'Under the jungle temple lies the vault of the last pirate king. Diamonds, they say.',
     reward: 'Diamonds', guards: { kind: 'marine', count: 6, level: 4 },
   },
   {
-    id: 'drowned-crown', act: 3, requires: ['emerald-vault'], title: 'The Drowned Crown', island: 'storms-eye', kind: 'boss', count: 1,
+    id: 'drowned-crown', act: 5, requires: ['emerald-vault'], title: 'The Drowned Crown', island: 'storms-eye', kind: 'boss', count: 1,
     blurb: 'Admiral Hale waits in the eye of the storm with his man-o\'-war. Beat him, land, and dig up the Crown.',
     reward: 'The Drowned Crown', fleet: [{ cls: 'manowar', faction: 'navy', level: 5, name: 'Iron Sovereign' }, { cls: 'frigate', faction: 'navy', level: 5 }],
     guards: { kind: 'officer', count: 4, level: 5 },

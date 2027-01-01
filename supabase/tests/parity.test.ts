@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AMMO, ISLANDS, LOOT, SHIPS, START, UPGRADES } from '../../game/src/story/data';
+import { AMMO, ISLANDS, LOOT, SHIPS, START, TASK_REWARDS, UPGRADES } from '../../game/src/story/data';
 import {
-  LocalEconomy, RULES, SINK_REWARDS, cleanName, freshLocal, importCredit, lootTable, type Answer,
+  LocalEconomy, RULES, SINK_REWARDS, cleanName, freshLocal, freshUpgrades, importCredit, lootTable, type Answer,
 } from '../../game/src/game/cloud-rules';
 import { ID, standIn, type StandIn } from './stand-in';
 
@@ -30,6 +30,11 @@ describe('prices and rewards match data.ts', () => {
     const key = (r: Row) => `${r.kind}/${r.id}/${r.level}`;
     const sort = (l: Row[]) => [...l].sort((a, b) => key(a).localeCompare(key(b)));
     expect(sort(rows)).toEqual(sort(expected));
+  });
+
+  it('pays the task rewards of data.ts', async () => {
+    const rows = (await s.db.query('select id, gold, jewels, diamonds from pirates_private.task_rewards order by id')).rows;
+    expect(rows).toEqual(Object.entries(TASK_REWARDS).map(([id, r]) => ({ id, gold: r.gold, jewels: r.jewels, diamonds: r.diamonds })).sort((a, b) => a.id.localeCompare(b.id)));
   });
 
   it('knows every island and its danger', async () => {
@@ -63,8 +68,8 @@ describe('prices and rewards match data.ts', () => {
 
   it('credits a guest import the same way', async () => {
     const cases = [
-      { wallet: { gold: 3000, jewels: 4, diamonds: 1 }, owned: { ships: ['sloop', 'brigantine'] as const, ship: 'sloop' as const, ammo: ['round', 'chain'] as const, upgrades: { hull: 2, sails: 0, cannons: 0, crew: 0, blade: 0, pistol: 0, vitality: 0 } } },
-      { wallet: { gold: 0, jewels: 0, diamonds: 0 }, owned: { ships: ['sloop', 'galleon'] as const, ship: 'sloop' as const, ammo: ['round'] as const, upgrades: { hull: 5, sails: 5, cannons: 0, crew: 0, blade: 0, pistol: 0, vitality: 0 } } },
+      { wallet: { gold: 3000, jewels: 4, diamonds: 1 }, owned: { ships: ['sloop', 'brigantine'] as const, ship: 'sloop' as const, ammo: ['round', 'chain'] as const, upgrades: { ...freshUpgrades(), hull: 2, musket: 2 } } },
+      { wallet: { gold: 0, jewels: 0, diamonds: 0 }, owned: { ships: ['sloop', 'galleon'] as const, ship: 'sloop' as const, ammo: ['round'] as const, upgrades: { ...freshUpgrades(), hull: 5, sails: 5, gear: 1 } } },
     ];
     let n = 0;
     for (const c of cases) {
