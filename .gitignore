@@ -12,3 +12,4 @@ next-env.d.ts
 /tmp/
 # Raw downloaded source art never goes in git; only built, compressed game assets in public/assets do.
 /assets-src/
+.claude/
