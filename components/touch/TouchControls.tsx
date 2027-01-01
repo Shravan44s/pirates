@@ -23,7 +23,7 @@ const LOOK = 0.0052; // radians per pixel of drag at look speed 1
 const REACH = 52; // design units from centre to full deflection
 
 type Mode = 'sea' | 'land';
-interface Pad {
+export interface Pad {
   id: string;
   action: Action;
   icon: string;
@@ -38,15 +38,16 @@ interface Pad {
   toggle?: boolean;
 }
 
-const LAND: Pad[] = [
-  { id: 'attack', action: 'fire', icon: 'cutlass', label: 'Attack', x: 84, y: 84, d: 86, hold: true },
-  { id: 'jump', action: 'jump', icon: 'jump', label: 'Jump', x: 194, y: 60, d: 60 },
-  { id: 'dodge', action: 'dodge', icon: 'dodge', label: 'Dodge', x: 174, y: 158, d: 58 },
-  { id: 'block', action: 'aim', icon: 'block', label: 'Block', x: 78, y: 198, d: 58, hold: true },
-  { id: 'pistol', action: 'weapon2', icon: 'pistol', label: 'Pistol', x: 250, y: 236, d: 48 },
-  { id: 'bomb', action: 'throw', icon: 'bomb', label: 'Bomb', x: 158, y: 256, d: 48, hold: true },
+export const LAND: Pad[] = [
+  { id: 'attack', action: 'fire', icon: 'cutlass', label: 'Attack', x: 86, y: 86, d: 94, hold: true },
+  { id: 'jump', action: 'jump', icon: 'jump', label: 'Jump', x: 202, y: 60, d: 62 },
+  { id: 'dodge', action: 'dodge', icon: 'dodge', label: 'Dodge', x: 180, y: 164, d: 60 },
+  { id: 'block', action: 'aim', icon: 'block', label: 'Block', x: 80, y: 206, d: 60, hold: true },
+  { id: 'reload', action: 'reload', icon: 'reload', label: 'Reload', x: 272, y: 150, d: 52 },
+  { id: 'pistol', action: 'weapon2', icon: 'pistol', label: 'Pistol', x: 250, y: 240, d: 52 },
+  { id: 'bomb', action: 'throw', icon: 'bomb', label: 'Bomb', x: 156, y: 262, d: 50, hold: true },
 ];
-const SEA: Pad[] = [
+export const SEA: Pad[] = [
   { id: 'fireRight', action: 'fireRight', icon: 'cannon', label: 'Starboard', x: 84, y: 88, d: 80 },
   { id: 'fireLeft', action: 'fireLeft', icon: 'cannon', label: 'Port', x: 192, y: 60, d: 72 },
   { id: 'sailUp', action: 'sailUp', icon: 'sailUp', label: 'Sails up', x: 74, y: 198, d: 54 },
@@ -226,7 +227,7 @@ function Controls({ mode }: { mode: Mode }) {
     setDown((v) => ({ ...v, [pad.id]: true }));
   };
 
-  const interactPad: Pad = { id: 'interact', action: prompt?.action ?? 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: mode === 'land' ? 266 : 300, y: mode === 'land' ? 136 : 250, d: 58, hold: true };
+  const interactPad: Pad = { id: 'interact', action: prompt?.action ?? 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: mode === 'land' ? 312 : 300, y: mode === 'land' ? 78 : 80, d: 66, hold: true };
 
   return (
     <motion.div
@@ -260,7 +261,7 @@ function Controls({ mode }: { mode: Mode }) {
       <AnimatePresence>
         {(mode === 'land' || mode === 'sea' || mode === 'port') && prompt && (
           <motion.div key="interact" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 400, damping: 24 }}>
-            <PadButton pad={interactPad} u={u} on={!!down.interact} wait={prompt.hold ? prompt.progress ?? 0 : 1} icon="hand" onDown={(e) => press(e, interactPad)} gold />
+            <PadButton pad={interactPad} u={u} on={!!down.interact} wait={prompt.hold ? prompt.progress ?? 0 : 1} icon="hand" onDown={(e) => press(e, interactPad)} label={`${prompt.hold ? 'Hold · ' : ''}${prompt.text}`} gold />
           </motion.div>
         )}
       </AnimatePresence>
@@ -329,7 +330,7 @@ function PadButton({ pad, u, on, wait, icon, flip, onDown, label, gold }: {
         <Icon name={icon} size={d * 0.46} strokeWidth={1.9} />
       </span>
       {label && (
-        <span className="absolute right-full mr-2 whitespace-nowrap rounded-full bg-black/60 px-2.5 py-1 font-engraved text-[11px] font-bold tracking-wider text-parchment">{label}</span>
+        <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-2.5 py-0.5 font-engraved text-[13px] font-bold uppercase tracking-[0.12em] text-gold-bright">{label}</span>
       )}
       {pad.id === 'fireLeft' || pad.id === 'fireRight' ? (
         <span className="absolute -bottom-4 font-engraved text-[9px] font-bold tracking-wider text-parchment/70 [text-shadow:0_1px_4px_#000]">{pad.id === 'fireLeft' ? 'PORT' : 'STBD'}</span>

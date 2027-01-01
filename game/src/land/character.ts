@@ -16,6 +16,8 @@ import { GearSlot, type GearSlotName } from './gear';
 import { solveTwoBone, rotateWorld } from './ik';
 import type { Look } from './materials';
 import type { Template } from './variants';
+import { Face } from './face';
+import { Secondary } from './secondary';
 
 export type GroundFn = (x: number, z: number) => number;
 
@@ -89,6 +91,9 @@ export class Character {
   recoil(gun: 'pistol' | 'musket' | 'blunderbuss') {
     this.shotsFired++;
     this.onRecoil?.(gun);
+    // The pistol clip kicks by itself; long guns kick the chest and arm harder.
+    if (gun !== 'pistol') this.secondary.kick(gun === 'blunderbuss' ? 1.3 : 1);
+    this.face.express('angry', 0.6);
   }
 
   /** Playback speed of the current one-shot (a slow wind-up, then a fast cut). */
@@ -106,6 +111,12 @@ export class Character {
     }
   }
   private shadowsOn = true;
+
+  // ---- face and secondary motion: land/face.ts and land/secondary.ts (characters-look agent) ----
+  /** Blinks, gaze, expressions, speech (`face.say(line)`, `face.express('angry')`). */
+  readonly face = new Face(this);
+  /** Spring sway of loose parts, breathing, leaning, gun recoil (`secondary.kick()`). */
+  readonly secondary = new Secondary(this);
 
   private actions = new Map<ClipName, THREE.AnimationAction>();
   private base: Base = 'loco';
@@ -285,6 +296,8 @@ export class Character {
     this.applyUpper(this.hold, step);
     this.applyUpper(this.react, step);
     if (every <= 2 && this.root.parent) this.post(step);
+    // Face and secondary motion, after everything above (land/face.ts, land/secondary.ts).
+    if (this.root.parent) { this.secondary.update(step); this.face.update(step); }
   }
 
   private advance(dt: number) {

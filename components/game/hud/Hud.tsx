@@ -12,6 +12,7 @@ import { Minimap } from './Minimap';
 import { PlayerPanel, ShipPanel, Wallet } from './Panels';
 import { BossBar, Fps, Objective, Prompt, Reticle, Subtitle, Toasts } from './Callouts';
 import { glide } from './Bits';
+import { CaptionCard, Celebrate, HazardBanner, Hint, HuntGauge, RankBadge, SkipCutscene, TrackedQuest } from './Overlays';
 
 /**
  * True after `ms` with no input and nothing worth seeing changing. Used to fade the HUD at sea so the ocean can breathe.
@@ -46,10 +47,10 @@ function useIdle(ms: number) {
   return idle;
 }
 
-function RoundButton({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+function RoundButton({ icon, label, onClick, gold = false }: { icon: string; label: string; onClick: () => void; gold?: boolean }) {
   return (
-    <button onClick={onClick} aria-label={label} title={label} className="glass-soft pointer-events-auto grid h-10 w-10 place-items-center rounded-full text-parchment/85 transition hover:text-gold-bright active:scale-95">
-      <Icon name={icon} size={18} />
+    <button onClick={onClick} aria-label={label} title={label} className={`pointer-events-auto grid h-11 w-11 place-items-center rounded-full transition active:scale-95 ${gold ? 'bg-gold/20 text-gold-bright ring-1 ring-gold/70 hover:bg-gold/30' : 'glass-soft text-parchment/85 hover:text-gold-bright'}`}>
+      <Icon name={icon} size={19} />
     </button>
   );
 }
@@ -59,6 +60,8 @@ export function Hud() {
   const menu = useHud((s) => s.menu);
   const touch = useTouchUi();
   const hull = useHud((s) => s.ship.hull / Math.max(1, s.ship.maxHull));
+  const hasTreasure = useHud((s) => !!s.treasureMap && !s.treasureMap.found);
+  const hasQuests = useHud((s) => !!s.quests?.length);
   const autoHide = useSettings((s) => s.autoHide);
   const idle = useIdle(6000);
 
@@ -69,14 +72,18 @@ export function Hud() {
   const fade = { opacity: dim ? 0.18 : 1, transition: { duration: dim ? 1.6 : 0.35, ease: glide } };
   const showShip = mode === 'sea';
   const showPlayer = mode === 'land' || mode === 'boarding';
+  const z = { zoom: 'var(--hud-z)' } as const;
 
   return (
     <>
     {mode === 'cutscene' && (
-      <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] z-[46] flex justify-center" style={{ zoom: 'var(--hud-z)' }}>
+      <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] z-[46] flex justify-center" style={z}>
         <Subtitle />
       </div>
     )}
+    <CaptionCard />
+    <SkipCutscene />
+    {play && <Celebrate />}
     <AnimatePresence>
       {visible && (
         <motion.div
@@ -87,38 +94,45 @@ export function Hud() {
           transition={{ duration: 0.5, ease: glide }}
           className="hud-edge pointer-events-none absolute inset-0"
         >
-          {/* top left: chart and objective */}
-          <motion.div animate={fade} className="absolute left-[max(14px,var(--sa-l))] top-[max(12px,var(--sa-t))] flex flex-col items-start gap-4" style={{ zoom: 'var(--hud-z)' }}>
-            <button className="pointer-events-auto rounded-full" onClick={() => openMenu('map')} aria-label="Open the map">
-              <Minimap size={touch ? 104 : 150} range={mode === 'land' ? 380 : 900} />
+          {/* top left: chart, the quest you follow, tutorial hints */}
+          <motion.div animate={fade} className="absolute left-[max(16px,var(--sa-l))] top-[max(14px,var(--sa-t))] flex flex-col items-start gap-4" style={z}>
+            <button className="pointer-events-auto rounded-full" onClick={() => openMenu(mode === 'land' && hasTreasure ? 'treasure' : 'map')} aria-label="Open the map">
+              <Minimap size={touch ? 96 : 144} range={mode === 'land' ? 380 : 900} />
             </button>
-            <Objective brief={touch} />
+            {hasQuests ? <TrackedQuest brief={touch} onOpen={() => openMenu('quests')} /> : <Objective brief={touch} />}
+            <Hint />
           </motion.div>
 
-          {/* top centre: compass, boss */}
-          <motion.div animate={fade} className="absolute left-1/2 top-[max(12px,var(--sa-t))] flex -translate-x-1/2 flex-col items-center gap-4" style={{ zoom: 'var(--hud-z)' }}>
-            <Compass narrow={touch} />
+          {/* top centre: compass, warnings, boss, the hunt */}
+          <div className="absolute left-1/2 top-[max(14px,var(--sa-t))] flex -translate-x-1/2 flex-col items-center gap-3" style={z}>
+            <motion.div animate={fade}><Compass narrow={touch} /></motion.div>
+            <HazardBanner />
             <BossBar />
+            <HuntGauge />
+            {touch && <Subtitle />}
             {touch && <Toasts align="center" />}
-          </motion.div>
+          </div>
 
-          {/* top right: wallet, buttons, toasts */}
-          <div className="absolute right-[max(14px,var(--sa-r))] top-[max(12px,var(--sa-t))] flex flex-col items-end gap-3" style={{ zoom: 'var(--hud-z)' }}>
+          {/* top right: purse, buttons, rank, toasts */}
+          <div className="absolute right-[max(16px,var(--sa-r))] top-[max(14px,var(--sa-t))] flex flex-col items-end gap-3" style={z}>
             <div className="flex items-center gap-2">
-              {!touch && <motion.div animate={fade}><Wallet /></motion.div>}
-              <RoundButton icon="map" label="Map" onClick={() => openMenu('map')} />
+              {hasQuests && <RoundButton icon="scroll" label="Quest log (J)" onClick={() => openMenu('quests')} />}
+              {mode === 'land' && hasTreasure && <RoundButton icon="xmark" label="Treasure map (M)" onClick={() => openMenu('treasure')} gold />}
+              <RoundButton icon="map" label="Sea chart" onClick={() => openMenu('map')} />
               <FullscreenButton className="pointer-events-auto" />
               <RoundButton icon="pause" label="Pause" onClick={() => openMenu('pause')} />
             </div>
-            {touch && <motion.div animate={fade}><Wallet compact /></motion.div>}
+            <motion.div animate={fade}><Wallet compact={touch} /></motion.div>
+            <motion.div animate={fade}><RankBadge compact={touch} /></motion.div>
             <Fps />
             {!touch && <Toasts />}
           </div>
 
-          {/* bottom centre: prompt, subtitles, panel */}
-          <div className="absolute bottom-[max(12px,var(--sa-b))] left-1/2 flex -translate-x-1/2 flex-col items-center gap-3" style={{ zoom: 'var(--hud-z)' }}>
-            <Prompt />
-            <Subtitle />
+          {/* bottom: prompt, subtitles and the ship or captain panel. On touch the action button carries the prompt, and the
+              panel sits left of centre so the right thumb's buttons never cover it. */}
+          <div className={`absolute bottom-[max(14px,var(--sa-b))] flex flex-col items-center gap-3 ${touch ? 'left-[40%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'}`} style={z}>
+            {!touch && <Prompt />}
+            {!touch && <Subtitle />}
             <motion.div animate={fade} className="pointer-events-auto">
               <AnimatePresence mode="wait">
                 {showShip && (
@@ -144,7 +158,7 @@ export function Hud() {
   );
 }
 
-/** In harbour: quick access to the shipyard and the operations board. */
+/** In harbour: quick access to the shipyard, the job board, the operations and your papers. */
 function PortCard() {
   return (
     <motion.div
@@ -152,16 +166,17 @@ function PortCard() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 30 }}
       transition={{ duration: 0.7, ease: glide }}
-      className="flex items-center gap-2"
+      className="flex flex-wrap items-center justify-center gap-2"
     >
       {[
         { icon: 'ship', label: 'Shipyard', menu: 'shipyard' as const },
+        { icon: 'scroll', label: 'Job board', menu: 'board' as const },
         { icon: 'flag', label: 'Operations', menu: 'operations' as const },
         { icon: 'user', label: 'Captain', menu: 'captain' as const },
       ].map((b) => (
-        <button key={b.menu} onClick={() => openMenu(b.menu)} className="glass group flex items-center gap-2.5 rounded-2xl px-4 py-3 transition hover:-translate-y-0.5 hover:border-gold/50">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-gold/15 text-gold-bright ring-1 ring-gold/40"><Icon name={b.icon} size={18} /></span>
-          <span className="font-engraved text-[13px] font-bold tracking-[0.12em] text-parchment">{b.label}</span>
+        <button key={b.menu} onClick={() => openMenu(b.menu)} className="glass group flex items-center gap-2.5 rounded-lg px-4 py-3 transition hover:-translate-y-0.5 hover:border-gold/50">
+          <span className="text-gold-bright"><Icon name={b.icon} size={20} /></span>
+          <span className="font-engraved text-[15px] font-bold uppercase tracking-[0.12em] text-parchment">{b.label}</span>
         </button>
       ))}
     </motion.div>

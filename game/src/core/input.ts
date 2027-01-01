@@ -10,13 +10,13 @@ import * as THREE from 'three/webgpu';
 export type Action =
   | 'fire' | 'aim' | 'jump' | 'sprint' | 'dodge' | 'crouch' | 'interact' | 'reload' | 'throw'
   | 'fireLeft' | 'fireRight' | 'sailUp' | 'sailDown' | 'spyglass' | 'anchor' | 'board'
-  | 'map' | 'pause' | 'inventory' | 'camera' | 'weapon1' | 'weapon2' | 'weapon3' | 'ammoNext';
+  | 'map' | 'pause' | 'inventory' | 'camera' | 'weapon1' | 'weapon2' | 'weapon3' | 'ammoNext' | 'quests';
 
 const DEFAULT_KEYS: Record<string, Action[]> = {
   Mouse0: ['fire'], Mouse2: ['aim'],
   Space: ['jump', 'anchor'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyV: ['dodge'], KeyC: ['crouch'],
   KeyE: ['interact', 'fireRight'], KeyQ: ['fireLeft'], KeyR: ['reload', 'ammoNext'], KeyG: ['throw'], KeyF: ['board'],
-  KeyZ: ['spyglass'], KeyM: ['map'], Tab: ['inventory'], Escape: ['pause'], KeyP: ['pause'], KeyT: ['camera'],
+  KeyZ: ['spyglass'], KeyM: ['map'], KeyJ: ['quests'], Tab: ['inventory'], Escape: ['pause'], KeyP: ['pause'], KeyT: ['camera'],
   Digit1: ['weapon1'], Digit2: ['weapon2'], Digit3: ['weapon3'],
 };
 

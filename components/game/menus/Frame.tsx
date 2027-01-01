@@ -70,7 +70,7 @@ export function MenuScreen({ title, kicker, onClose, onBack, right, tabs, tab, o
           )}
           <div className="min-w-0">
             {kicker && <p className="engraved-label text-[10px] font-semibold text-gold/80 short:hidden">{kicker}</p>}
-            <h2 className="truncate font-display text-[30px] leading-none text-parchment sm:text-[40px] short:text-[28px] sm:short:text-[28px]">{title}</h2>
+            <h2 className="headline truncate text-[30px] text-parchment sm:text-[42px] short:text-[26px] sm:short:text-[26px]">{title}</h2>
           </div>
           {tabs && (
             <nav className="ml-2 hidden items-center gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/5 md:flex">
@@ -82,7 +82,7 @@ export function MenuScreen({ title, kicker, onClose, onBack, right, tabs, tab, o
           <div className="ml-auto flex items-center gap-2">{right}</div>
         </header>
         {tabs && (
-          <nav className="-mt-1 mb-3 flex shrink-0 items-center gap-1 self-start rounded-full bg-black/35 p-1 ring-1 ring-white/5 md:hidden">
+          <nav className="scroll-thin -mt-1 mb-3 flex max-w-full shrink-0 items-center gap-1 self-start overflow-x-auto rounded-full bg-black/35 p-1 ring-1 ring-white/5 md:hidden">
             {tabs.map((t) => (
               <TabButton key={t.id} on={t.id === tab} onClick={() => onTab?.(t.id)}>{t.label}</TabButton>
             ))}
@@ -96,7 +96,7 @@ export function MenuScreen({ title, kicker, onClose, onBack, right, tabs, tab, o
 
 function TabButton({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={`relative rounded-full px-4 py-1.5 font-engraved text-[12px] font-bold tracking-[0.12em] transition-colors ${on ? 'text-ink' : 'text-parchment/65 hover:text-parchment'}`}>
+    <button onClick={onClick} className={`relative shrink-0 whitespace-nowrap rounded-full px-4 py-1.5 font-engraved text-[13px] font-bold uppercase tracking-[0.12em] transition-colors ${on ? 'text-ink' : 'text-parchment/65 hover:text-parchment'}`}>
       {on && <motion.span layoutId="menu-tab" className="absolute inset-0 rounded-full bg-gradient-to-b from-gold-bright to-gold" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />}
       <span className="relative">{children}</span>
     </button>
@@ -136,7 +136,7 @@ export function MenuList({ items, className }: { items: { id: string; label: str
         >
           <span className="absolute left-0 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 bg-gold opacity-0 transition-all duration-300 group-hover:opacity-100 group-focus-visible:opacity-100" />
           <span className="absolute inset-y-1 left-5 right-0 -z-0 rounded-lg bg-gradient-to-r from-gold/15 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-focus-visible:opacity-100" />
-          <span className="relative font-engraved text-[20px] font-bold tracking-[0.1em] text-parchment/80 transition-all duration-300 short:text-[18px] sm:short:text-[18px] group-hover:translate-x-1.5 group-hover:text-gold-bright group-focus-visible:translate-x-1.5 group-focus-visible:text-gold-bright sm:text-[24px]">
+          <span className="relative font-engraved text-[22px] font-bold uppercase tracking-[0.14em] text-parchment/80 transition-all duration-300 short:text-[18px] sm:short:text-[18px] group-hover:translate-x-1.5 group-hover:text-gold-bright group-focus-visible:translate-x-1.5 group-focus-visible:text-gold-bright sm:text-[24px]">
             {it.label}
           </span>
           {it.hint && <span className="relative ml-auto text-[12px] text-parchment/45">{it.hint}</span>}

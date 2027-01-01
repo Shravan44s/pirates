@@ -9,11 +9,11 @@ export default function NotFound() {
       <div className="pointer-events-none absolute inset-0 opacity-50 mix-blend-overlay" style={{ backgroundImage: 'var(--grain)' }} />
       <div className="relative">
         <p className="font-display text-[clamp(6rem,24vw,13rem)] leading-none text-gilt opacity-90">404</p>
-        <h1 className="mt-2 font-engraved text-2xl font-bold text-parchment sm:text-3xl">Off the edge of the map</h1>
+        <h1 className="headline mt-2 text-[40px] text-parchment sm:text-[56px]">Off the edge of the map</h1>
         <p className="mx-auto mt-3 max-w-md text-parchment/65">Here be sea serpents, and no page. The chart you followed leads nowhere.</p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <Link href="/" className="btn-gold px-8 py-3.5 text-sm">Back to port</Link>
-          <Link href="/play" className="btn-ghost px-6 py-3.5 text-xs">Set sail</Link>
+          <Link href="/" className="btn-gold h-12 px-8 text-sm">Back to port</Link>
+          <Link href="/play" className="btn-ghost h-12 px-6 text-xs">Set sail</Link>
         </div>
       </div>
     </main>

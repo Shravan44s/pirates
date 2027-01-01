@@ -39,9 +39,9 @@ export function ShipPanel({ compact = false }: { compact?: boolean }) {
   const ownedAmmo = useHud((h) => h.owned?.ammo);
 
   return (
-    <div className={`glass relative flex items-center gap-3 rounded-[22px] ${compact ? 'px-3 py-2' : 'px-3.5 py-3'}`}>
+    <div className={`hud-panel relative flex items-center gap-3 rounded-2xl ${compact ? 'px-3 py-2' : 'px-4 py-3'}`}>
       {!compact && <Broadside side="port" ready={s.left} device={device} />}
-      <div className="w-[min(230px,30vw)] min-w-[170px]">
+      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30vw)] min-w-[170px]'}>
         <div className="flex items-baseline justify-between gap-3">
           <span className="truncate font-engraved text-[12px] font-bold tracking-[0.12em] text-parchment/90">{s.name}</span>
           <span className="flex items-baseline gap-1">
@@ -120,8 +120,8 @@ export function PlayerPanel({ compact = false }: { compact?: boolean }) {
   const p = useHudShallow((h) => ({ ...h.player }));
   const device = useHud((h) => h.device);
   return (
-    <div className={`glass flex items-center gap-3.5 rounded-[22px] ${compact ? 'px-3 py-2' : 'px-3.5 py-3'}`}>
-      <Ring value={p.weapon === 'pistol' ? (p.reloading ? 0.35 : p.ammo / Math.max(1, p.maxAmmo)) : 1} size={54} stroke={3} color={p.reloading ? 'var(--color-ember)' : 'var(--color-gold)'}>
+    <div className={`hud-panel flex items-center gap-3.5 rounded-2xl ${compact ? 'px-3 py-2' : 'px-4 py-3'}`}>
+      <Ring value={p.weapon === 'pistol' ? (p.reloading ? 0.35 : p.ammo / Math.max(1, p.maxAmmo)) : 1} size={compact ? 44 : 54} stroke={3} color={p.reloading ? 'var(--color-ember)' : 'var(--color-gold)'}>
         <AnimatePresence mode="popLayout">
           <motion.span key={p.weapon} initial={{ opacity: 0, rotate: -40, scale: 0.6 }} animate={{ opacity: 1, rotate: 0, scale: 1 }} exit={{ opacity: 0, rotate: 40, scale: 0.6 }} transition={SPRING} className="text-gold-bright">
             <Icon name={WEAPONS.find((w) => w.id === p.weapon)?.icon ?? 'cutlass'} size={26} />
@@ -133,7 +133,7 @@ export function PlayerPanel({ compact = false }: { compact?: boolean }) {
           </span>
         ) : null}
       </Ring>
-      <div className="w-[min(230px,30vw)] min-w-[170px]">
+      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30vw)] min-w-[170px]'}>
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-blood"><Icon name="heart" size={13} /><Caption className="text-[9px] text-parchment/70">Health</Caption></span>
           <span className="num text-[11px] font-bold text-parchment/80">{Math.round(p.hp)}<span className="text-parchment/40">/{p.maxHp}</span></span>

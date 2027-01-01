@@ -270,6 +270,8 @@ export class Player implements Fighter {
       this.throwT = 0;
       c.setGear('bombHand', true);
       c.flinch('throw', { speed: 1.3 });
+      c.secondary.kick(0.6);
+      c.face.express('shout', 0.7);
     }
     if (this.throwT >= 0) this.updateThrow(dt);
 
@@ -432,6 +434,7 @@ export class Player implements Fighter {
     this.tally.swings++;
     if (this.lockTarget?.alive) this.yaw = Math.atan2(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z);
     c.play(step.clip, { speed: step.speed, fade: 0.05, blendOut: step.clip === 'slashC' ? 0.3 : 0.06 });
+    if (step.knock) c.face.express('shout', 0.8);
     this.blade.start(c);
     this.combat.s.audio.play('sword_swing', { pos: this.pos, rate: (step.knock ? 0.8 : 0.95) + Math.random() * 0.2 });
   }

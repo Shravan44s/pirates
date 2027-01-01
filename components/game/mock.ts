@@ -6,7 +6,8 @@
  *   Keys (when no menu is open): 1 loading, 2 title, 3 sea, 4 land, 5 port, 6 dead, 7 cutscene, 8 boarding.
  */
 import { AMMO, SHIPS, UPGRADES, type AmmoId, type ShipClass, type UpgradeTrack } from '@game/story/data';
-import { commands, hud, hudStore, type Command, type HudState, type Menu, type Mode } from '@game/ui-bridge/store';
+import { commands, hud, hudStore, type Command, type HudState, type Menu, type Mode, type Quest } from '@game/ui-bridge/store';
+import { sampleTreasureMap } from './sampleMap';
 
 const OPS: NonNullable<HudState['operations']> = [
   { id: 'op-wreck', title: 'The Gull\u2019s Rest Wreck', blurb: 'Old Nan swears the Marigold went down with her pay chest. Dig where the mast points at low tide.', island: 'gulls-rest', danger: 1, reward: '1,200 gold', status: 'done', kind: 'hunt' },
@@ -15,6 +16,20 @@ const OPS: NonNullable<HudState['operations']> = [
   { id: 'op-bounty', title: 'Bounty: Black Corwin', blurb: 'A turncoat captain selling our routes to Hale. Sink his sloop, bring back his hat.', island: 'bonewater', danger: 3, reward: '3,500 gold', status: 'available', kind: 'bounty' },
   { id: 'op-ash', title: 'Ash and Embers', blurb: 'A relic of the Crown lies in the caldera. The volcano is waking.', island: 'ashfall', danger: 4, reward: 'Relic + 1 diamond', status: 'available', kind: 'salvage' },
   { id: 'op-eye', title: 'The Eye of the Storm', blurb: 'Only a full map and a Man-o\u2019-War will see you through the hurricane.', island: 'storms-eye', danger: 5, reward: 'The Drowned Crown', status: 'locked', kind: 'siege' },
+];
+
+const QUESTS: Quest[] = [
+  { id: 'q-main', kind: 'story', title: 'Fire and Silver', blurb: 'Isolde says the Armada moves its silver past Ashfall at dawn.', next: 'Sink the convoy escort', target: { x: 420, z: -1240, label: 'Off Ashfall' }, progress: { done: 1, of: 3 }, reward: { gold: 600, jewels: 0, diamonds: 0, xp: 400 }, danger: 3, state: 'active' },
+  { id: 'q-bounty', kind: 'bounty', title: 'Black Corwin', blurb: 'A turncoat captain selling our routes to Hale.', next: 'Find his sloop near Bonewater', target: { x: -1600, z: -950, label: 'Bonewater Shoals' }, reward: { gold: 450, jewels: 0, diamonds: 0, xp: 220 }, danger: 3, state: 'active' },
+  { id: 'q-frag', kind: 'fragments', title: 'The Torn Chart', blurb: 'Three pieces of an old king’s map, scattered over the Key.', next: 'Dig up the fragments', progress: { done: 2, of: 3 }, reward: { gold: 500, jewels: 1, diamonds: 0, xp: 260 }, danger: 2, state: 'active' },
+  { id: 'q-done', kind: 'rescue', title: 'Old Nan’s Boy', blurb: 'Pressed into the Armada. Bring him home.', next: '', reward: { gold: 400, jewels: 0, diamonds: 0, xp: 200 }, danger: 2, state: 'done' },
+];
+const BOARD: Quest[] = [
+  { id: 'b1', kind: 'delivery', title: 'Rum for the Key', blurb: 'Twelve casks to the stilt village before the fog lifts.', next: 'Carry the casks to Smuggler’s Key', reward: { gold: 350, jewels: 0, diamonds: 0, xp: 160 }, danger: 2, state: 'offered' },
+  { id: 'b2', kind: 'bounty', title: 'The Gull Reaver', blurb: 'A pirate brig raiding fishing boats off Gull’s Rest.', next: 'Sink the Gull Reaver', reward: { gold: 450, jewels: 0, diamonds: 0, xp: 220 }, danger: 3, state: 'offered' },
+  { id: 'b3', kind: 'legend', title: 'The Ghost of Bonewater', blurb: 'A wreck that walks at night, and its captain’s hoard.', next: 'Find the wreck at low tide', reward: { gold: 2500, jewels: 3, diamonds: 1, xp: 900 }, danger: 5, state: 'offered' },
+  { id: 'b4', kind: 'daily', title: 'Powder Run', blurb: 'The cove is short of powder. Bring some back from anywhere.', next: 'Loot 5 powder kegs', reward: { gold: 300, jewels: 1, diamonds: 0, xp: 150 }, danger: 1, state: 'active' },
+  { id: 'b5', kind: 'rescue', title: 'Chained at Ashfall', blurb: 'Three of Tamsin’s apprentices in an Armada stockade.', next: 'Free the prisoners at Ashfall', reward: { gold: 400, jewels: 0, diamonds: 0, xp: 200 }, danger: 4, state: 'offered' },
 ];
 
 function sample(): Partial<HudState> {
@@ -64,18 +79,24 @@ function sample(): Partial<HudState> {
       ],
     },
     hasSave: true,
+    quests: QUESTS,
+    tracked: 'q-main',
+    board: BOARD,
+    rank: { rank: 7, title: 'Quartermaster', xp: 6900, from: 6050, next: 8440, reward: '+1 crew ashore' },
+    chapter: { n: 3, title: 'Fire and Silver', sub: 'Strike at the Armada’s purse.' },
+    treasureMap: sampleTreasureMap(false),
     death: { cause: 'Cut down by an Armada officer on the beach at Ashfall.', wait: 3 },
   };
 }
 
 /** Per-mode extras so each screen shows its parts. */
 function enter(mode: Mode) {
-  const base: Partial<HudState> = { mode, menu: null, boss: null, prompt: null, subtitle: null, cinematic: false, fade: 0 };
-  if (mode === 'land') Object.assign(base, { prompt: { text: 'Dig', action: 'interact', hold: true, progress: 0.4 }, objective: { title: 'Find the Marigold\u2019s chest', detail: 'Follow the broken mast inland. The compass warms as you near.', x: 60, z: 90 } });
+  const base: Partial<HudState> = { mode, menu: null, boss: null, prompt: null, subtitle: null, cinematic: false, fade: 0, hunt: null, hint: null, caption: null };
+  if (mode === 'land') Object.assign(base, { hunt: { heat: 0.72, label: 'Hot' }, hint: { text: 'Walk into the circle and follow the heat', actions: ['map'] }, prompt: { text: 'Dig', action: 'interact', hold: true, progress: 0.4 }, objective: { title: 'Find the Marigold\u2019s chest', detail: 'Follow the broken mast inland. The compass warms as you near.', x: 60, z: 90 } });
   if (mode === 'sea') Object.assign(base, { objective: sample().objective });
   if (mode === 'boarding') Object.assign(base, { boss: { name: 'Captain Corwin Black', hp: 340, maxHp: 500 }, prompt: null });
   if (mode === 'port') Object.assign(base, { prompt: { text: 'Talk to the shipwright', action: 'interact' }, objective: { title: 'Refit at Blackwater', detail: 'Spend your gold before the next operation.' } });
-  if (mode === 'cutscene') Object.assign(base, { cinematic: true, subtitle: { speaker: 'Isolde Ravenscar', line: 'Hale wants the Crown for his king. I want it for myself. For now, that makes us friends.' } });
+  if (mode === 'cutscene') Object.assign(base, { cinematic: true, caption: { title: 'Fort Sovereign', sub: 'The Armada’s pride' }, subtitle: { speaker: 'Isolde Ravenscar', line: 'Hale wants the Crown for his king. I want it for myself. For now, that makes us friends.' } });
   if (mode === 'loading') Object.assign(base, { loading: { progress: 0.18, label: 'Charting the seas' } });
   hud.set(base);
 }
@@ -131,6 +152,17 @@ function handle(c: Command) {
       hud.toast('Course set', 'info', 2000);
       break;
     }
+    case 'trackQuest': hud.set({ tracked: c.id }); break;
+    case 'abandonQuest': hud.set({ quests: s.quests?.filter((q) => q.id !== c.id) }); break;
+    case 'acceptQuest': {
+      const q = s.board?.find((b) => b.id === c.id);
+      if (q) {
+        hud.set({ board: s.board?.map((b) => (b.id === c.id ? { ...b, state: 'active' } : b)), quests: [...(s.quests ?? []), { ...q, state: 'active' }] });
+        hud.toast(`Quest accepted: ${q.title}`, 'story');
+      }
+      break;
+    }
+    case 'skipCutscene': fadeTo('sea'); break;
     case 'fastTravel': hud.set({ menu: null }); hud.toast('Sailing through the night\u2026', 'story'); break;
     default: break;
   }
@@ -149,6 +181,9 @@ export function startMock() {
   enter((q.get('mode') as Mode) || 'sea');
   if (q.get('menu')) hud.set({ menu: q.get('menu') as Menu });
   if (q.get('device')) hud.set({ device: q.get('device') as HudState['device'] });
+  const cel = q.get('celebrate');
+  if (cel) celebrate(cel as 'rank' | 'chapter' | 'quest', 600000);
+  if (q.get('hazard')) hud.set({ hazard: { kind: 'escape', text: 'The fort is raising the alarm. Get to your boat', timer: 95 } });
   if (q.get('toasts') === '1') {
     hud.toast('+400 gold: Gold bar', 'loot', 60000);
     hud.toast('Armada brig sighted off the port bow', 'warn', 60000);
@@ -162,6 +197,7 @@ export function startMock() {
     const n = Number(e.key);
     if (n >= 1 && n <= 8) fadeTo(modes[n - 1]);
     if (e.code === 'KeyM') hud.set({ menu: 'map' });
+    if (e.code === 'KeyJ') hud.set({ menu: 'quests' });
     if (e.code === 'Escape') hud.set({ menu: 'pause' });
   };
   addEventListener('keydown', key);
@@ -208,6 +244,17 @@ export function startMock() {
   };
 }
 
+/** Shows a celebration card for a while, as the game does. */
+export function celebrate(kind: 'rank' | 'chapter' | 'quest', ms = 5200) {
+  const c = {
+    rank: { kind, title: 'First Mate', sub: 'Rank 8 · +1 crew follows you ashore' },
+    chapter: { kind, title: 'Fire and Silver', sub: 'Chapter 3 complete · Grenades and fire shot unlocked', reward: { gold: 1500, jewels: 2, diamonds: 0, xp: 800 } },
+    quest: { kind, title: 'Black Corwin', sub: 'Bounty collected', reward: { gold: 450, jewels: 0, diamonds: 0, xp: 220 } },
+  }[kind];
+  hud.set({ celebrate: c });
+  setTimeout(() => hud.set({ celebrate: null }), ms);
+}
+
 export const MOCK_MODES = ['loading', 'title', 'sea', 'land', 'port', 'boarding', 'cutscene', 'dead'] as const;
-export const MOCK_MENUS: Exclude<Menu, null | 'inventory'>[] = ['pause', 'map', 'shipyard', 'operations', 'settings', 'captain'];
+export const MOCK_MENUS: Exclude<Menu, null | 'inventory'>[] = ['pause', 'map', 'treasure', 'quests', 'board', 'shipyard', 'operations', 'settings', 'captain'];
 export { fadeTo as mockFadeTo };

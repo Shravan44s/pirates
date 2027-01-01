@@ -7,7 +7,7 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CLIPS, type ClipName } from './clips';
-import { characterMaterial, propMaterial, type SourceMaps } from './materials';
+import { characterMaterial, propMaterial, type FaceFrame, type SourceMaps } from './materials';
 
 export type Sex = 'male' | 'female';
 
@@ -65,7 +65,7 @@ async function load(base: string, onProgress?: (p: number) => void): Promise<Cha
     const parts = (meshes.body.geometry.userData.parts ?? meshes.body.userData.parts ?? []) as string[];
     return {
       sex, scene: gltf.scene, meshes, parts,
-      material: characterMaterial(src('body'), src('hair'), src('eyes'), { color, orm, normal }),
+      material: characterMaterial(src('body'), src('hair'), src('eyes'), { color, orm, normal }, faceFrame(gltf.scene, sex)),
       clips: sex === 'male' ? clips : adaptClips(clips, maleRest, restPose(gltf.scene)),
       travel,
     };
@@ -74,6 +74,15 @@ async function load(base: string, onProgress?: (p: number) => void): Promise<Cha
     bodies: { male: body(male, 'male'), female: body(female, 'female') },
     prop: propMaterial(),
   };
+}
+
+/** Face landmarks written by the build (tools/characters/face.mjs); measured fallbacks for older files. */
+function faceFrame(scene: THREE.Object3D, sex: Sex): FaceFrame {
+  const f = scene.userData.face as FaceFrame | undefined;
+  if (f) return f;
+  return sex === 'male'
+    ? { eyeL: [0.0304, 1.6856, 0.0675], eyeR: [-0.0304, 1.6856, 0.0675], eyeRadius: 0.0146, mouthY: 1.6271, lipZ: 0.0956, cornerX: 0.0298 }
+    : { eyeL: [0.0327, 1.6107, 0.0196], eyeR: [-0.0327, 1.6107, 0.0196], eyeRadius: 0.016, mouthY: 1.56, lipZ: 0.0548, cornerX: 0.0294 };
 }
 
 interface Rest { world: Map<string, THREE.Quaternion>; parent: Map<string, string>; legLength: number }

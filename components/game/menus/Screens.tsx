@@ -5,8 +5,9 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { commands } from '@game/ui-bridge/store';
 import { Controls } from '@/components/guide/Controls';
+import { QuickSteps, type Device } from '@/components/guide/Quick';
 import { useAccount } from '@/components/account/useAccount';
-import { openMenu, useHud } from '../useHud';
+import { openMenu, useHud, useTouchUi } from '../useHud';
 import { glide } from '../hud/Bits';
 import { MenuList, MenuScreen } from './Frame';
 
@@ -37,7 +38,7 @@ export function LoadingScreen() {
           <div className="absolute -inset-6 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(232,182,76,.18), transparent)' }} />
           <img src="/emblem.svg" alt="" className="relative h-full w-full" style={{ animation: 'spin-slow 60s linear infinite' }} />
         </motion.div>
-        <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: glide, delay: 0.2 }} className="mt-[min(4vh,28px)] font-display text-[clamp(2.2rem,6vw,4rem)] leading-none text-gilt">
+        <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: glide, delay: 0.2 }} className="headline mt-[min(4vh,28px)] text-[clamp(2.2rem,6vw,4rem)] text-parchment">
           The Drowned Crown
         </motion.h1>
         <div className="mt-[min(5vh,36px)] w-[min(420px,70vw)]">
@@ -62,36 +63,63 @@ export function LoadingScreen() {
   );
 }
 
+const PITCH = [
+  ['Sail', 'your ship across eight islands and sink the Iron Armada.'],
+  ['Fight', 'ashore, follow treasure maps and dig up the gold.'],
+  ['Upgrade', 'your ship and weapons, and find the Drowned Crown before Admiral Hale.'],
+];
+
+/** The title: what the game is in three lines, the controls for this device, then Set sail. */
 export function TitleScreen({ onGuide }: { onGuide: () => void }) {
   const hasSave = useHud((s) => s.hasSave);
+  const device = useHud((s) => s.device);
+  const touch = useTouchUi();
   const account = useAccount();
+  const shown: Device = touch ? 'touch' : device;
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.6 } }} transition={{ duration: 1 }} className="pointer-events-auto absolute inset-0 z-30">
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(4,7,10,.88) 0%, rgba(4,7,10,.55) 42%, transparent 75%), linear-gradient(0deg, rgba(4,7,10,.7), transparent 40%)' }} />
-      <div className="hud-edge relative flex h-full flex-col justify-center">
-        <div className="max-w-[560px] pl-[clamp(0px,4vw,60px)]">
-          <motion.p initial={{ opacity: 0, letterSpacing: '0.7em' }} animate={{ opacity: 1, letterSpacing: '0.42em' }} transition={{ duration: 1.6, ease: glide, delay: 0.2 }} className="engraved-label pl-7 text-[11px] font-semibold text-gold-bright/85">
+      <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(4,6,9,.9) 0%, rgba(4,6,9,.62) 45%, rgba(4,6,9,.35) 75%), linear-gradient(0deg, rgba(4,6,9,.75), transparent 45%)' }} />
+      <div className="film-grain" />
+      <div className="hud-edge relative mx-auto grid h-full max-w-[1400px] grid-cols-1 content-center items-center gap-[min(5vh,40px)] px-[clamp(8px,3vw,48px)] md:grid-cols-[minmax(0,1fr)_minmax(0,440px)] short:grid-cols-[minmax(0,1fr)_minmax(0,400px)] short:gap-5">
+        <div className="min-w-0">
+          <motion.p initial={{ opacity: 0, letterSpacing: '0.7em' }} animate={{ opacity: 1, letterSpacing: '0.35em' }} transition={{ duration: 1.6, ease: glide, delay: 0.2 }} className="engraved-label text-[12px] text-gold-bright short:text-[10px]">
             Pirates
           </motion.p>
           <motion.h1
-            initial={{ opacity: 0, y: 20, filter: 'blur(10px)' }}
+            initial={{ opacity: 0, y: 24, filter: 'blur(10px)' }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ duration: 1.4, ease: glide, delay: 0.35 }}
-            className="mb-[min(4vh,32px)] mt-2 pl-7 font-display text-[clamp(3rem,9vh,6.2rem)] leading-[0.86] text-gilt drop-shadow-[0_4px_24px_rgba(0,0,0,.6)]"
+            transition={{ duration: 1.3, ease: glide, delay: 0.3 }}
+            className="headline mt-2 text-[clamp(2.6rem,10vh,6.6rem)] text-parchment drop-shadow-[0_6px_30px_rgba(0,0,0,.5)] short:text-[clamp(2rem,11vh,3rem)]"
           >
-            The Drowned<br />Crown
+            The Drowned <span className="text-gilt">Crown</span>
           </motion.h1>
-          <MenuList
-            items={[
-              ...(hasSave ? [{ id: 'continue', label: 'Continue', onSelect: () => commands.emit({ type: 'start' }) }] : []),
-              { id: 'new', label: hasSave ? 'New game' : 'Set sail', onSelect: () => commands.emit({ type: hasSave ? 'newGame' : 'start' }) },
-              { id: 'settings', label: 'Settings', onSelect: () => openMenu('settings') },
-              { id: 'guide', label: 'Controls', onSelect: onGuide },
-            ]}
-          />
+          <ul className="mt-[min(3vh,22px)] max-w-[520px] space-y-1.5 short:mt-2 short:space-y-0.5">
+            {PITCH.map(([verb, rest], i) => (
+              <motion.li key={verb} initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, ease: glide, delay: 0.7 + i * 0.12 }} className="text-[clamp(13px,2.1vh,16px)] leading-snug text-parchment/80">
+                <b className="font-engraved text-[1.1em] font-bold uppercase tracking-[0.1em] text-gold-bright">{verb}</b> {rest}
+              </motion.li>
+            ))}
+          </ul>
+          <div className="mt-[min(4vh,30px)] short:mt-2">
+            <MenuList
+              items={[
+                ...(hasSave ? [{ id: 'continue', label: 'Continue', onSelect: () => commands.emit({ type: 'start' }) }] : []),
+                { id: 'new', label: hasSave ? 'New game' : 'Set sail', onSelect: () => commands.emit({ type: hasSave ? 'newGame' : 'start' }) },
+                { id: 'settings', label: 'Settings', onSelect: () => openMenu('settings') },
+                { id: 'guide', label: 'All controls', onSelect: onGuide },
+              ]}
+            />
+          </div>
         </div>
+        <motion.aside initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: glide, delay: 1 }} className="hud-panel rounded-xl p-4 max-md:hidden short:!block short:p-3">
+          <p className="engraved-label mb-3 flex items-center justify-between text-[12px] text-parchment/60 short:mb-2 short:text-[10px]">
+            <span>Your controls</span>
+            <span className="text-gold-bright">{shown === 'touch' ? 'Touch' : shown === 'gamepad' ? 'Gamepad' : 'Keyboard and mouse'}</span>
+          </p>
+          <QuickSteps device={shown} dense />
+        </motion.aside>
       </div>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 1 }} className="absolute bottom-[max(14px,var(--sa-b))] left-[max(20px,var(--sa-l))] right-[max(20px,var(--sa-r))] flex items-center justify-between gap-4 text-[12px] text-parchment/50">
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2, duration: 1 }} className="absolute bottom-[max(14px,var(--sa-b))] left-[max(20px,var(--sa-l))] right-[max(20px,var(--sa-r))] flex items-center justify-between gap-4 text-[12px] text-parchment/50 short:hidden">
         <span>
           {account.user ? <>Signed in as <b className="text-parchment/80">{account.user.email ?? "your account"}</b></> : <>Playing as a guest. <Link href="/account" className="text-gold underline-offset-4 hover:underline">Sign in</Link> to keep your progress on every device.</>}
         </span>
@@ -113,7 +141,7 @@ export function DeadScreen() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1.6, ease: glide }} className="pointer-events-auto absolute inset-0 z-40">
       <div className="absolute inset-0 backdrop-grayscale-[.7]" style={{ background: 'radial-gradient(80% 70% at 50% 50%, rgba(40,0,0,.35), rgba(8,0,0,.92))' }} />
       <div className="hud-edge relative flex h-full flex-col items-center justify-center text-center">
-        <motion.h2 initial={{ opacity: 0, scale: 1.15, letterSpacing: '0.2em' }} animate={{ opacity: 1, scale: 1, letterSpacing: '0.02em' }} transition={{ duration: 2.4, ease: glide, delay: 0.4 }} className="font-display text-[clamp(3rem,10vw,7rem)] leading-none text-[#e0574a] drop-shadow-[0_0_30px_rgba(192,57,43,.5)]">
+        <motion.h2 initial={{ opacity: 0, scale: 1.15, letterSpacing: '0.2em' }} animate={{ opacity: 1, scale: 1, letterSpacing: '0.02em' }} transition={{ duration: 2.4, ease: glide, delay: 0.4 }} className="headline text-[clamp(3rem,10vw,7rem)] text-[#e0574a] drop-shadow-[0_0_30px_rgba(192,57,43,.5)]">
           Sent to the depths
         </motion.h2>
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4, duration: 1 }} className="mt-4 max-w-md text-[15px] text-parchment/70">
@@ -133,10 +161,11 @@ export function DeadScreen() {
 export function CinemaLayer() {
   const cinematic = useHud((s) => s.cinematic);
   const fade = useHud((s) => s.fade);
+  const caption = useHud((s) => !!s.caption);
   return (
     <>
-      <motion.div className="pointer-events-none absolute inset-x-0 top-0 z-[45] bg-black" initial={false} animate={{ height: cinematic ? '11vh' : '0vh' }} transition={{ duration: 1.1, ease: glide }} />
-      <motion.div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] bg-black" initial={false} animate={{ height: cinematic ? '11vh' : '0vh' }} transition={{ duration: 1.1, ease: glide }} />
+      <motion.div className="pointer-events-none absolute inset-x-0 top-0 z-[45] bg-black" initial={false} animate={{ height: cinematic || caption ? '11vh' : '0vh' }} transition={{ duration: 1.1, ease: glide }} />
+      <motion.div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] bg-black" initial={false} animate={{ height: cinematic || caption ? '11vh' : '0vh' }} transition={{ duration: 1.1, ease: glide }} />
       <motion.div className="pointer-events-none absolute inset-0 z-[60] bg-black" initial={false} animate={{ opacity: fade }} transition={{ duration: 0.25, ease: 'linear' }} />
     </>
   );
