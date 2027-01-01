@@ -68,15 +68,15 @@ export function RankBadge({ compact = false }: { compact?: boolean }) {
   if (!r) return null;
   const k = r.next ? Math.max(0, Math.min(1, (r.xp - r.from) / Math.max(1, r.next - r.from))) : 1;
   return (
-    <div className="flex items-center gap-2.5" title={r.next ? `${(r.next - r.xp).toLocaleString('en-US')} XP to the next rank` : 'Highest rank'}>
-      <div className="text-right">
-        <p className="engraved-label text-[11px] leading-none text-parchment [text-shadow:0_1px_6px_rgba(0,0,0,.9)]">{r.title}</p>
-        {!compact && (
+    <div className="flex items-center gap-2.5" aria-label={`Rank ${r.rank}: ${r.title}`} title={r.next ? `${(r.next - r.xp).toLocaleString('en-US')} XP to the next rank` : 'Highest rank'}>
+      {!compact && (
+        <div className="text-right">
+          <p className="engraved-label text-[11px] leading-none text-parchment [text-shadow:0_1px_6px_rgba(0,0,0,.9)]">{r.title}</p>
           <div className="mt-1.5 h-[3px] w-28 overflow-hidden rounded-full bg-white/15">
             <motion.div className="h-full rounded-full bg-gradient-to-r from-gold to-gold-bright" initial={false} animate={{ width: `${k * 100}%` }} transition={{ duration: 0.9, ease: glide }} />
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <span className="relative grid h-10 w-10 place-items-center">
         <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90">
           <circle cx="20" cy="20" r="17" fill="rgba(6,9,12,.6)" stroke="rgba(255,255,255,.14)" strokeWidth="2.5" />
