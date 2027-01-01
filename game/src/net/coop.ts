@@ -305,7 +305,8 @@ export class Coop implements Tickable {
         peer.cap = cap;
         if (this.playing) {
           const onFoot = cap.mode === 'land' || (cap.mode === 'dead' && !!cap.body) ? cap.body : null;
-          this.landNet?.captain(p.f, name)?.apply(p.ts, onFoot);
+          // The character is built the first time they come ashore.
+          (onFoot ? this.landNet?.captain(p.f, name) : this.landNet?.captains.get(p.f))?.apply(p.ts, onFoot);
           if (this.seaNet) this.seaNet.remote(p.f).apply(p.ts, cap.ship);
         }
       }
@@ -550,7 +551,7 @@ function minPing(room: Room) {
  *
  * boot.ts: after naval and land are added:
  *     const coop = engine.add(new Coop({ transport: () => { const c = getBrowserClient(); return c ? new SupabaseTransport(c) : new LocalTransport(); },
- *                                        name: () => cloud.snapshot().profile.captainName || 'Captain' }));
+ *                                        name: () => cloud.state.profile.captainName || 'Captain' }));
  *     coop.attach({ engine, islands, land, naval });   // and pass coop to Game (World.coop)
  *
  * game.ts:

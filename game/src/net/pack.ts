@@ -211,9 +211,39 @@ export function readPacket(v: unknown): Packet | null {
   }
   if (p.e !== undefined) {
     if (!Array.isArray(p.e) || p.e.length > 64) return null;
-    out.e = p.e.filter((x): x is NetEvent => !!x && typeof x === 'object' && typeof (x as { t?: unknown }).t === 'string');
+    out.e = p.e.map(readEvent).filter((x): x is NetEvent => x !== null);
   }
   return out;
+}
+
+const int = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
+const BIG = 1e9;
+
+/** One event, with every field checked (a NaN or a string where a number goes could break the host's world). */
+export function readEvent(v: unknown): NetEvent | null {
+  if (!v || typeof v !== 'object') return null;
+  const e = v as Record<string, unknown>;
+  switch (e.t) {
+    case 'h': return int(e.e, 0, BIG) && int(e.d, 0, 5000) && int(e.k, 0, 3) ? { t: 'h', e: e.e, d: e.d, k: e.k } : null;
+    case 'st': return int(e.e, 0, BIG) ? { t: 'st', e: e.e } : null;
+    case 'd': return str(e.to, 40) && int(e.e, 0, BIG) && int(e.d, 0, 5000) && int(e.k, 0, 3) ? { t: 'd', to: e.to, e: e.e, d: e.d, k: e.k } : null;
+    case 'sh': {
+      const p = e.p;
+      if (!int(e.s, 0, BIG) || !Array.isArray(p) || p.length !== 3 || !p.every((n) => int(n, -10000, 10000)) || !int(e.a, 0, 3) || !int(e.w, 0, 1000) || (e.r !== 0 && e.r !== 1)) return null;
+      return { t: 'sh', s: e.s, p: [p[0], p[1], p[2]], a: e.a, w: e.w, r: e.r };
+    }
+    case 'f': return int(e.s, 0, BIG) && (e.sd === 0 || e.sd === 1) && int(e.el, -1600, 1600) && int(e.tr, -1600, 1600) && int(e.a, 0, 3) ? { t: 'f', s: e.s, sd: e.sd, el: e.el, tr: e.tr, a: e.a } : null;
+    case 'bd': return int(e.s, 0, BIG) ? { t: 'bd', s: e.s } : null;
+    case 'k': return int(e.e, 0, BIG) && str(e.by, 40) ? { t: 'k', e: e.e, by: e.by } : null;
+    case 'ks': return int(e.s, 0, BIG) && str(e.by, 40) ? { t: 'ks', s: e.s, by: e.by } : null;
+    case 'go': return int(e.x, -1e6, 1e6) && int(e.z, -1e6, 1e6) ? { t: 'go', x: e.x, z: e.z } : null;
+    case 'pf': return { t: 'pf' };
+    case 'dug': return str(e.site, 60) ? { t: 'dug', site: e.site } : null;
+    case 'pi': return typeof e.n === 'number' && Number.isFinite(e.n) ? { t: 'pi', n: e.n } : null;
+    case 'po': return typeof e.n === 'number' && Number.isFinite(e.n) && str(e.to, 40) ? { t: 'po', n: e.n, to: e.to } : null;
+    default: return null;
+  }
 }
 
 /** JSON size of a packet in bytes (for the stats). */

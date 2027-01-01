@@ -116,6 +116,24 @@ describe('packing', () => {
     const ok = readPacket({ f: 'a', ts: 5, c: [1, 2], w: { l: [], s: [], op: 'marooned' }, e: [{ t: 'pf' }, 'junk', { nope: 1 }] });
     expect(ok).toEqual({ f: 'a', ts: 5, c: [1, 2], w: { l: [], s: [], op: 'marooned' }, e: [{ t: 'pf' }] });
   });
+
+  it('checks every field of every event', () => {
+    const p = readPacket({ f: 'a', ts: 1, e: [
+      { t: 'h', e: 3, d: 125, k: 1 },
+      { t: 'h', e: 3, d: 'lots', k: 1 },
+      { t: 'h', e: 3, d: NaN, k: 1 },
+      { t: 'h', e: 3, d: 99999, k: 1 },
+      { t: 'sh', s: 4, p: [10, -20, 300], a: 0, w: 100, r: 0 },
+      { t: 'sh', s: 4, p: [10, -20], a: 0, w: 100, r: 0 },
+      { t: 'd', to: 'b', e: 1, d: 110, k: 0, extra: 'dropped' },
+      { t: 'evil' },
+    ] })!;
+    expect(p.e).toEqual([
+      { t: 'h', e: 3, d: 125, k: 1 },
+      { t: 'sh', s: 4, p: [10, -20, 300], a: 0, w: 100, r: 0 },
+      { t: 'd', to: 'b', e: 1, d: 110, k: 0 },
+    ]);
+  });
 });
 
 describe('interpolation', () => {

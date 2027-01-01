@@ -61,12 +61,16 @@ export class SupabaseTransport implements Transport {
   private ch: RealtimeChannel | null = null;
   private myId = '';
 
-  constructor(private client: SupabaseClient) {}
+  /**
+   * `private: true` uses a private channel: needs a signed-in player and RLS policies on realtime.messages (see the
+   * co-op notes). The default public channel needs neither, as long as the project allows public Realtime access.
+   */
+  constructor(private client: SupabaseClient, private opts: { private?: boolean } = {}) {}
 
   connect(code: string, myId: string) {
     this.myId = myId;
-    // Public channel (no RLS on realtime.messages needed). self: false = our own broadcasts are not echoed back.
-    const ch = this.client.channel(roomChannel(code), { config: { broadcast: { self: false, ack: false }, presence: { key: myId } } });
+    // self: false = our own broadcasts are not echoed back to us.
+    const ch = this.client.channel(roomChannel(code), { config: { broadcast: { self: false, ack: false }, presence: { key: myId }, private: !!this.opts.private } });
     this.ch = ch;
     ch.on('broadcast', { event: 'p' }, (m: { payload?: unknown }) => this.onPacket(m.payload));
     ch.on('presence', { event: 'sync' }, () => {
@@ -86,7 +90,10 @@ export class SupabaseTransport implements Transport {
           if (!done) { done = true; resolve(); }
           this.onStatus('connected');
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          const msg = err?.message ?? (status === 'TIMED_OUT' ? 'The harbour did not answer (timed out)' : 'Could not open the room');
+          const raw = err?.message ?? '';
+          // A project that only allows private channels refuses public ones with an authorisation error.
+          const msg = /unauthori|permission|private/i.test(raw) ? 'Online crews are switched off on this server (Realtime public access). Try again later.'
+            : status === 'TIMED_OUT' ? 'The harbour did not answer (timed out). Check your connection.' : raw || 'Could not open the room';
           if (!done) { done = true; reject(new Error(msg)); }
           this.onStatus('error', msg);
         } else if (status === 'CLOSED') this.onStatus('closed');

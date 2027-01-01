@@ -93,6 +93,7 @@ async function clicks(p, n, gap = 380) {
 
 try {
   const A = await open('A', `${base}&auto=host&name=Anne`);
+  let third = null; // page C, once it has joined
   const sa = await waitFor(A, (s) => s.code && s.phase === 'lobby', 20000);
   check('A created a room', sa.code && sa.phase === 'lobby', { code: sa.code, phase: sa.phase, error: sa.error });
   const B = await open('B', `${base}&auto=join&code=${sa.code}&name=Bonny`);
@@ -173,6 +174,7 @@ try {
 
     // Join in progress: a third captain arrives mid-fight and is put straight into the game.
     const C = await open('C', `${base}&auto=join&code=${sa.code}&name=Calico`);
+    third = C;
     const sc = await waitFor(C, (s) => s.phase === 'playing' && s.remotes.length === 2, 12000);
     const aliveOnHost = (await state(A)).enemies.filter((e) => e.hp > 0).length;
     check('C joins a crew already playing (snapshot on join)', sc.phase === 'playing' && sc.started === 1 && sc.remotes.length === 2 && sc.puppets.filter((p) => !p.dead).length === aliveOnHost,
@@ -232,19 +234,21 @@ try {
 
   if (soak > 0) {
     // Keep both walking about for `soak` seconds and report message rates.
+    // After the host-migration step A has left, so the pair is then B (host) and C (guest).
+    const [H, G] = A.isClosed() && third ? [B, third] : [A, B];
     const t0 = Date.now();
     const rates = { A: [], B: [] };
     while (Date.now() - t0 < soak * 1000) {
-      await holdKeys(A, [Math.random() < 0.5 ? 'KeyA' : 'KeyD'], 800);
-      await holdKeys(B, [Math.random() < 0.5 ? 'KeyA' : 'KeyD'], 800);
-      rates.A.push((await state(A)).stats);
-      rates.B.push((await state(B)).stats);
+      await holdKeys(H, [Math.random() < 0.5 ? 'KeyA' : 'KeyD'], 800);
+      await holdKeys(G, [Math.random() < 0.5 ? 'KeyA' : 'KeyD'], 800);
+      rates.A.push((await state(H)).stats);
+      rates.B.push((await state(G)).stats);
     }
     const avg = (l, k) => +(l.reduce((a, s) => a + (s?.[k] ?? 0), 0) / Math.max(1, l.length)).toFixed(1);
     results.rates = { A: { sent: avg(rates.A, 'sentPerSec'), recv: avg(rates.A, 'recvPerSec'), bytes: avg(rates.A, 'bytesPerSec') }, B: { sent: avg(rates.B, 'sentPerSec'), recv: avg(rates.B, 'recvPerSec'), bytes: avg(rates.B, 'bytesPerSec') } };
     check('message rate <= 15/s per client', results.rates.A.sent <= 15 && results.rates.B.sent <= 15, results.rates);
   }
-  if (!results.final) {
+  if (!results.final && !A.isClosed()) {
     const fa = await state(A), fb = await state(B);
     results.final = { A: { stats: fa.stats, players: fa.players }, B: { stats: fb.stats, players: fb.players } };
   }
