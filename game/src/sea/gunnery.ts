@@ -46,7 +46,11 @@ const _s = new THREE.Vector3();
 const _q0 = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 
-export interface HitInfo { target: Ship; shooter: Ship; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3 }
+export interface HitInfo {
+  target: Ship; shooter: Ship; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3;
+  /** Co-op: the ball's ammo and power, where it struck in the target's own space, and whether it was for show only. */
+  ammo?: AmmoId; power?: number; local?: THREE.Vector3; cosmetic?: boolean;
+}
 
 export class Gunnery {
   private balls: Ball[] = [];
@@ -57,6 +61,9 @@ export class Gunnery {
   private readonly tables = new Map<ShipKit, HullTable>();
   private readonly rng = new Rng('gunnery');
   onHit?: (h: HitInfo) => void;
+  // Co-op hook (game/src/net): every broadside fired, and which balls may really hurt (the rest only show splinters).
+  onFire?: (ship: Ship, side: Side, elevation: number, train: number) => void;
+  canDamage?: (shooter: Ship, target: Ship) => boolean;
 
   constructor(private ctx: NavalContext, private ships: () => readonly Ship[]) {
     const ballMat = new THREE.MeshStandardNodeMaterial({ color: 0x151515, roughness: 0.4, metalness: 0.6 });
@@ -88,6 +95,7 @@ export class Gunnery {
     // Ripple from bow to stern with a little jitter, like gun captains firing as their gun bears.
     order.sort((a, b) => ship.model.kit.guns[b].pos.z - ship.model.kit.guns[a].pos.z);
     order.forEach((g, i) => this.pending.push({ ship, gun: g, t: i * 0.085 + this.rng.next() * 0.05, elevation, train: Math.max(-MAX_TRAIN, Math.min(MAX_TRAIN, train)), ammo: ship.ammo }));
+    this.onFire?.(ship, side, elevation, train);
     return true;
   }
 
@@ -230,8 +238,9 @@ export class Gunnery {
       }
       if (!zone) continue;
       _d.copy(_c).applyQuaternion(s.quaternion).add(c);
-      const damage = s.hit(_c, _d, b.ammo, b.power, zone);
-      this.onHit?.({ target: s, shooter: b.owner, damage, zone, point: _d });
+      const real = this.canDamage?.(b.owner, s) ?? true;
+      const damage = s.hit(_c, _d, real ? b.ammo : 'round', real ? b.power : 0, zone);
+      this.onHit?.({ target: s, shooter: b.owner, damage, zone, point: _d, ammo: b.ammo, power: b.power, local: _c, cosmetic: !real });
       return true;
     }
     return false;

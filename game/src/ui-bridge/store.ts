@@ -108,6 +108,42 @@ export interface HudState {
   hint?: { text: string; actions?: Action[] } | null;
   /** Cutscene caption (big cinematic title card), e.g. { title: 'Fort Sovereign', sub: 'The Armada’s pride' }. */
   caption?: { title: string; sub?: string } | null;
+  /** Co-op (game/src/net/coop.ts): the room, the party and the connection. Absent or phase 'off' when playing alone. */
+  coop?: CoopHud;
+}
+
+/** A captain in the co-op party. `hp`/`maxHp` are on foot, or the ship's hull at sea. */
+export interface CoopPlayer {
+  id: string;
+  name: string;
+  host: boolean;
+  me: boolean;
+  ready: boolean;
+  /** Where they are: 'lobby' until the crew sets sail. */
+  where: 'lobby' | 'title' | 'sea' | 'land' | 'port' | 'dead';
+  hp: number;
+  maxHp: number;
+  /** Round trip to them in ms (null for yourself or until measured). */
+  ping: number | null;
+  /** Name tag colour (CSS). */
+  colour: string;
+}
+
+export interface CoopHud {
+  phase: 'off' | 'connecting' | 'lobby' | 'playing' | 'error';
+  /** The 6-character room code, e.g. 'K7QX2M'. */
+  code: string | null;
+  /** Invite link: /play?room=CODE on this site. */
+  link: string | null;
+  /** 'supabase' (online) or 'local' (tabs of this browser only). */
+  transport: 'supabase' | 'local' | null;
+  host: boolean;
+  ready: boolean;
+  /** Something went wrong (shown in the lobby), e.g. 'No crew is sailing under that code'. */
+  error: string | null;
+  /** Round trip to the host in ms (to the fastest partner when we are host), null until measured. */
+  ping: number | null;
+  players: CoopPlayer[];
 }
 
 export const initialHud: HudState = {
@@ -170,7 +206,13 @@ export type Command =
   | { type: 'respawn' }
   | { type: 'buyAmmo'; ammo: Ammo }
   | { type: 'selectShip'; id: string }
-  | { type: 'skipCutscene' };
+  | { type: 'skipCutscene' }
+  /** Co-op: make a room (you become host), join one by code, leave, toggle ready, and (host) set sail together. */
+  | { type: 'coopCreate'; name?: string }
+  | { type: 'coopJoin'; code: string; name?: string }
+  | { type: 'coopLeave' }
+  | { type: 'coopReady'; ready?: boolean }
+  | { type: 'coopStart' };
 
 type Listener = (c: Command) => void;
 const listeners = new Set<Listener>();
