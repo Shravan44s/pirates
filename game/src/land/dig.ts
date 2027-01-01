@@ -40,6 +40,10 @@ export class Dig {
   prompt: Prompt = null;
   onChestOpened: ((siteId: string) => void) | null = null;
   onCarryChanged: ((on: boolean) => void) | null = null;
+  /** A treasure hunt hides the spot until the player's search finds it (see hunt.ts). */
+  hidden = false;
+  /** How close the player must stand to dig (wider once a search has found the spot). */
+  reach = REACH;
 
   private chest: Chest;
   private hole: THREE.Mesh;
@@ -79,8 +83,18 @@ export class Dig {
     this.progress = 0;
     this.rise = 0;
     this.shownProgress = -1;
+    this.hidden = false;
+    this.reach = REACH;
     this.hole.position.copy(site.pos);
     this.hole.visible = false;
+  }
+
+  /** The search found the spot: the first scrape shows and digging can start from a little further away. */
+  reveal() {
+    if (!this.site || this.phase !== 'buried') return;
+    this.hidden = false;
+    this.reach = 2.6;
+    this.progress = Math.max(this.progress, 0.05);
   }
 
   /** Forgets the current site (leaving the island) and puts everything away. */
@@ -130,10 +144,10 @@ export class Dig {
       return;
     }
     const site = this.site.pos;
-    const near = Math.hypot(p.pos.x - site.x, p.pos.z - site.z) < REACH;
+    const near = Math.hypot(p.pos.x - site.x, p.pos.z - site.z) < (this.phase === 'buried' ? this.reach : REACH);
     switch (this.phase) {
       case 'buried': {
-        const can = near && !p.carrying && !p.isSwimming;
+        const can = near && !p.carrying && !p.isSwimming && !this.hidden;
         if (can) this.prompt = { text: 'Dig', action: 'interact', hold: true, progress: this.progress };
         if (can && input.down('interact')) {
           if (!this.digging) this.startDigging(p);
@@ -150,7 +164,7 @@ export class Dig {
             this.s.islands?.setDug?.(this.site.id);
           }
         } else if (this.digging) this.stopDigging(p);
-        input.consume('interact');
+        if (!this.hidden) input.consume('interact');
         break;
       }
       case 'rising':
