@@ -76,6 +76,8 @@ export interface Shot {
   flash?: { at: number; color?: number; amount?: number }[];
   /** Glide from the previous camera over this many seconds instead of cutting. */
   blend?: number;
+  /** Slow motion for this shot (engine.timeScale; the shot's duration is in slowed time). */
+  timeScale?: number;
   enter?: () => void;
   exit?: () => void;
   /** Called every frame with the shot time (staging: fire a cannon at 2.5 s, strike lightning...). */
@@ -268,6 +270,7 @@ export class Director implements Tickable {
   private next(l: Live) {
     const prev = l.shot;
     if (prev) prev.exit?.();
+    this.setTimeScale(null);
     l.index++;
     const s = l.seq.shots[l.index];
     if (!s) { l.shot = null; this.finish(false, false); return; }
@@ -283,6 +286,7 @@ export class Director implements Tickable {
     l.lookPath = look && look.length ? new Path(look) : null;
     this.seed = (this.seed * 7 + l.index * 13) % 997;
     if (s.fadeIn) this.o.post?.fade(0);
+    if (s.timeScale !== undefined) this.setTimeScale(s.timeScale);
     s.enter?.();
     // Aim straight at the first target: damping only smooths motion within the shot.
     this.aim(l, s, 0, l.lookCur);
@@ -390,6 +394,7 @@ export class Director implements Tickable {
     if (!l) return;
     this.live = null;
     if (l.shot && (skipped || l.index < l.seq.shots.length)) l.shot.exit?.();
+    this.setTimeScale(null);
     try { l.seq.teardown?.(skipped); } catch (e) { console.error(e); }
     const h = hud.get();
     const patch: Partial<HudState> = {};
@@ -414,6 +419,15 @@ export class Director implements Tickable {
     }
     if (faded || skipped) this.o.post?.fade(0);
     l.resolve();
+  }
+
+  private savedTimeScale: number | null = null;
+  /** Slow motion on (a number) or back to what it was (null). */
+  private setTimeScale(v: number | null) {
+    const e = this.o.engine;
+    if (v === null) { if (this.savedTimeScale !== null) e.timeScale = this.savedTimeScale; this.savedTimeScale = null; return; }
+    if (this.savedTimeScale === null) this.savedTimeScale = e.timeScale;
+    e.timeScale = v;
   }
 
   /** Runs after the gameplay camera each frame (the director is added to the engine after it). */

@@ -19,9 +19,14 @@ import { Islands } from '@game/world/islands';
 import { Naval } from '@game/sea/naval';
 import { Land } from '@game/land/land';
 import { hudStore } from '@game/ui-bridge/store';
-import { Director } from '@game/cinema/director';
-import { floorOf, syncSky, type CinemaWorld } from '@game/cinema/world';
+import type { Sequence } from '@game/cinema/director';
+import { Cinema } from '@game/cinema/cinema';
+import { stageShip } from '@game/cinema/world';
 import { introSequence } from '@game/cinema/intro';
+import { arrivalShot, bossIntro, chestShot, sinkShot, victoryShot } from '@game/cinema/moments';
+import { loadCharacterAssets } from '@game/land/assets';
+import { Chest } from '@game/land/chest';
+import { createCrewFigure } from '@game/land/crew';
 
 const vec = (s: string | null) => (s ? new THREE.Vector3(...s.split(',').map(Number)) : null);
 
@@ -42,8 +47,8 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   naval.camera.disable();
   land.setCameraActive(false);
   engine.add({ update: () => islands.update(engine.camera.position) });
-  const director = engine.add(new Director({ engine, post, floor: floorOf(ocean, islands), afterCamera: syncSky(env, engine.camera) }));
-  const w: CinemaWorld = { engine, env, ocean, islands, naval, vfx, audio, land, director };
+  const cinema = new Cinema({ engine, env, ocean, islands, naval, vfx, audio, land, post });
+  const { director, world: w } = cinema;
 
   env.setTimeOfDay(Number(params.get('hour') ?? 17));
   if (params.get('weather')) env.setWeather(params.get('weather') as Weather, 0);
@@ -62,16 +67,103 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   // The player's sloop at anchor off Gull's Rest, where a new game starts.
   const gulls = islands.list.find((i) => i.id === 'gulls-rest')!;
   const a = gulls.anchorages[0];
-  const sloop = naval.spawnPlayer('sloop', a.clone(), Math.atan2(a.x - gulls.center.x, a.z - gulls.center.z));
+  let sloop = naval.spawnPlayer('sloop', a.clone(), Math.atan2(a.x - gulls.center.x, a.z - gulls.center.z));
   sloop.anchored = true;
   naval.camera.disable();
   naval.setControlsEnabled(false);
+  const island = islands.list.find((i) => i.id === (params.get('island') ?? 'ashfall')) ?? islands.list[0];
+
+  /** Puts the player's sloop under sail at `pos`, heading `h`, already moving. */
+  const sail = (pos: THREE.Vector3, h: number, speed = 6) => {
+    sloop = naval.spawnPlayer('sloop', pos, h);
+    naval.camera.disable();
+    naval.setControlsEnabled(false);
+    sloop.sailLevel = 2;
+    sloop.body.setLinvel({ x: Math.sin(h) * speed, y: 0, z: Math.cos(h) * speed }, true);
+    islands.warm(pos.x, pos.z);
+    return sloop;
+  };
+  /** Somewhere in open water, with the camera already there so the sea and sky are ready. */
+  const OPEN = new THREE.Vector3(-400, 0, -600);
+  const park = (p: THREE.Vector3) => { engine.camera.position.set(p.x - 40, 12, p.z - 40); engine.camera.lookAt(p); };
+  const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
+
+  const stage: Record<string, () => Promise<Sequence>> = {
+    intro: async () => introSequence(w, { ship: sloop, hint: { text: 'Sail close to the beach and go ashore', actions: ['board'] } }),
+    arrival: async () => {
+      const d = island.center.clone().setY(0);
+      const dir = new THREE.Vector3(1, 0, 0.35).normalize();
+      const start = d.clone().addScaledVector(dir, -(island.radius + 700));
+      const s = sail(start, Math.atan2(dir.x, dir.z), 7);
+      park(start);
+      await wait(1);
+      return arrivalShot(w, island, s);
+    },
+    chest: async () => {
+      // The captain over a chest on the beach of Gull's Rest, two of the crew watching.
+      const l = gulls.landings[0];
+      const c = l.pos.clone().addScaledVector(l.inland, 14);
+      c.y = islands.groundHeight(c.x, c.z);
+      const assets = await loadCharacterAssets();
+      const chest = new Chest(assets.prop);
+      chest.root.position.copy(c);
+      chest.root.rotation.y = Math.atan2(-l.inland.x, -l.inland.z);
+      engine.scene.add(chest.root);
+      engine.add({ update: (dt) => chest.update(dt, engine.elapsed) });
+      const front = new THREE.Vector3(Math.sin(chest.root.rotation.y), 0, Math.cos(chest.root.rotation.y));
+      const at = c.clone().addScaledVector(front, 0.75);
+      const yaw = Math.atan2(-front.x, -front.z);
+      const ground = (x: number, z: number) => islands.groundHeight(x, z);
+      const cap = await createCrewFigure('captain', 'idle', { seed: 'captain', camera: engine.camera, ground });
+      cap.root.position.copy(at).setY(ground(at.x, at.z));
+      cap.root.rotation.y = yaw;
+      engine.scene.add(cap.root);
+      engine.add(cap);
+      for (const [k, v, pose] of [[1, 'crew', 'cheer'], [-1, 'crewF', 'foldArms']] as const) {
+        const side = new THREE.Vector3(-front.z, 0, front.x).multiplyScalar(k * 1.8).addScaledVector(front, 2.2).add(c);
+        const f = await createCrewFigure(v, pose, { seed: `watch-${k}`, camera: engine.camera, ground });
+        f.root.position.copy(side).setY(ground(side.x, side.z));
+        f.root.rotation.y = Math.atan2(c.x - side.x, c.z - side.z);
+        engine.scene.add(f.root);
+        engine.add(f);
+      }
+      park(c);
+      await wait(1);
+      setTimeout(() => { cap.setPose('chestOpen'); setTimeout(() => chest.setOpen(1), 700); }, 250);
+      return chestShot(w, c, at);
+    },
+    sink: async () => {
+      const s = sail(OPEN.clone(), 0.6, 5);
+      const foe = stageShip(w, 'brigantine', 'navy', OPEN.clone().add(new THREE.Vector3(90, 0, 60)), 0.6 + Math.PI * 0.5, 1, 3);
+      park(foe.position);
+      void s;
+      await wait(1.5);
+      foe.hull = 0;
+      return sinkShot(w, foe);
+    },
+    boss: async () => {
+      const s = sail(OPEN.clone(), 0.4, 5);
+      const boss = stageShip(w, 'manowar', 'navy', OPEN.clone().add(new THREE.Vector3(120, 0, 380)), Math.PI + 0.4, 2, 6, 5);
+      park(boss.position);
+      void s;
+      await wait(1);
+      return bossIntro(w, boss, 'Iron Sovereign');
+    },
+    victory: async () => {
+      const s = sail(OPEN.clone(), 0.9, 6);
+      park(s.position);
+      await wait(1);
+      return victoryShot(w, { ship: s, title: 'Victory', sub: 'Operation complete: Marooned' });
+    },
+  };
 
   const shot = params.get('shot');
   const log: string[] = [];
   const play = async (name: string) => {
-    const seq = name === 'intro' ? introSequence(w, { ship: sloop, hint: { text: 'Sail close to the beach and go ashore', actions: ['board'] } }) : null;
-    if (!seq) throw new Error(`no shot ${name}`);
+    const make = stage[name];
+    if (!make) throw new Error(`no shot ${name}; have ${Object.keys(stage).join(', ')}`);
+    const seq = await make();
+    seq.keepCamera = true;
     // ?from=<shot name> starts part-way through, for reviewing one shot.
     const from = seq.shots.findIndex((x) => x.name === params.get('from'));
     if (from > 0) { seq.shots = seq.shots.slice(from); seq.shots[0].fadeIn = false; }
@@ -83,7 +175,7 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
     const go = async () => { do await play(shot); while (params.get('loop') === '1'); };
     void go();
   }
-  return { w, play, log, director, sloop, current: () => director.current, intro: () => introSequence(w, { ship: sloop }) };
+  return { w, cinema, play, log, director, sloop: () => sloop, current: () => director.current, intro: () => introSequence(w, { ship: sloop }) };
 }
 
 /** A stand-in for the website's letterbox, title card and subtitles, so shots can be reviewed in the bench. */
@@ -91,7 +183,7 @@ function overlay() {
   const el = document.createElement('div');
   el.innerHTML = `<style>
     .cz-bar{position:fixed;left:0;right:0;height:0;background:#000;transition:height 1.1s cubic-bezier(.2,.7,.2,1);z-index:5}
-    .cz-cap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f3e6c4;
+    .cz-cap{position:fixed;left:0;right:0;top:17vh;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f3e6c4;
       font-family:'Iowan Old Style','Palatino',Georgia,serif;text-align:center;opacity:0;transition:opacity 1.2s;z-index:6;text-shadow:0 2px 18px #000}
     .cz-cap b{font-size:7.2vh;letter-spacing:.14em;font-weight:500;text-transform:uppercase}
     .cz-cap i{font-size:2.3vh;letter-spacing:.32em;text-transform:uppercase;font-style:normal;margin-top:1.6vh;opacity:.85}
