@@ -174,3 +174,53 @@ export function Fps() {
     </span>
   );
 }
+
+/** The enemy the guns are laid on at sea: name, hull, range, and which key fires at her. Hidden while a boss bar shows. */
+export function TargetBar() {
+  const t = useHud((s) => s.shipTarget);
+  const boss = useHud((s) => !!s.boss);
+  const device = useHud((s) => s.device);
+  const show = t && !boss;
+  const key = t?.side === 'left' ? 'fireLeft' : t?.side === 'right' ? 'fireRight' : 'board';
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: glide }} className="w-[min(340px,48vw)] text-center">
+          <p className="flex items-center justify-center gap-2 font-engraved text-[13px] font-semibold uppercase tracking-[0.14em] text-parchment [text-shadow:0_2px_10px_rgba(0,0,0,.9)]">
+            <span className="truncate">{t.name}</span>
+            <span className="text-parchment/55">{Math.round(t.dist)} m</span>
+            <span className={t.ready ? 'flex items-center gap-1 text-gold-bright' : 'flex items-center gap-1 text-parchment/40'}>
+              <ActionGlyph action={key} device={device} size={20} />
+              {t.side === 'ahead' ? 'bow guns' : t.ready ? 'fire!' : 'loading'}
+            </span>
+          </p>
+          <div className="mt-1">
+            <Bar value={t.hull} max={t.maxHull} color="linear-gradient(90deg,#6b1d12,#c0392b)" glow="rgba(192,57,43,.45)" height={5} danger={0} />
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** A short, punchy marker in the centre when a shot lands: the damage, CRITICAL, or SUNK. */
+export function HitMarker() {
+  const h = useHud((s) => s.hitMarker);
+  return (
+    <AnimatePresence>
+      {h && (
+        <motion.div
+          key={h.id}
+          initial={{ opacity: 0, scale: 1.6 }}
+          animate={{ opacity: [0, 1, 1, 0], scale: 1 }}
+          transition={{ duration: 0.9, times: [0, 0.1, 0.6, 1], ease: 'easeOut' }}
+          className="pointer-events-none absolute left-1/2 top-[42%] -translate-x-1/2 text-center font-display leading-none [text-shadow:0_2px_14px_rgba(0,0,0,.9)]"
+        >
+          <span className={h.kill ? 'text-[40px] text-gold-bright' : h.crit ? 'text-[34px] text-[#ff8a4c]' : 'text-[26px] text-parchment'}>
+            {h.kill ? 'SUNK!' : `${h.crit ? 'CRITICAL ' : ''}-${Math.round(h.damage)}`}
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -10,7 +10,7 @@ import { FullscreenButton } from '@/components/view/FullscreenButton';
 import { Compass } from './Compass';
 import { Minimap } from './Minimap';
 import { PlayerPanel, ShipPanel, Wallet } from './Panels';
-import { BossBar, Fps, Objective, Prompt, Reticle, Subtitle, Toasts } from './Callouts';
+import { BossBar, Fps, HitMarker, Objective, Prompt, Reticle, Subtitle, TargetBar, Toasts } from './Callouts';
 import { glide } from './Bits';
 import { CaptionCard, Celebrate, HazardBanner, Hint, HuntGauge, RankBadge, SkipCutscene, TrackedQuest } from './Overlays';
 
@@ -108,6 +108,7 @@ export function Hud() {
             <motion.div animate={fade}><Compass narrow={touch} /></motion.div>
             <HazardBanner />
             <BossBar />
+            {mode === 'sea' && <TargetBar />}
             <HuntGauge />
             {touch && <Subtitle />}
             {touch && <Toasts align="center" />}
@@ -151,6 +152,7 @@ export function Hud() {
           </div>
 
           <Reticle />
+          <HitMarker />
         </motion.div>
       )}
     </AnimatePresence>

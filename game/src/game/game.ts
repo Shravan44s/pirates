@@ -50,6 +50,11 @@ export class Game implements Tickable {
   /** Island dig site id -> run site id, for the active run's island. */
   private digMap = new Map<string, string>();
   private opShips = new Set<Ship>();
+  /** Ships of the player's fleet (rank rewards) and the battles raging at sea. */
+  private allies: Ship[] = [];
+  private battles: { over: boolean; center: THREE.Vector3 }[] = [];
+  private battleT = 40;
+  private fortsAt = new Set<string>();
   private fleetSpawned = false;
   private guardsSpawned = false;
   private landing: { island: IslandInfo; pos: THREE.Vector3; inland: THREE.Vector3 } | null = null;
@@ -75,6 +80,21 @@ export class Game implements Tickable {
     env.timeScale = DAY_HOURS_PER_SECOND;
     naval.onLoot = (kind, n) => hud.toast(`+${n} ${LOOT[kind]?.name ?? kind}`, 'loot');
     naval.onBoarded = (s) => this.onBoarded(s);
+    naval.onHazard = (kind, text) => {
+      const hz = { kind, text };
+      hud.set({ hazard: hz });
+      this.later(5, () => { if (hud.get().hazard === hz) hud.set({ hazard: null }); });
+    };
+    naval.onFortDestroyed = (f, byPlayer) => {
+      if (!byPlayer) return;
+      this.gainXp(150);
+      hud.toast(`${f.name ?? 'The battery'} is silenced!`, 'story', 4500);
+      this.w.audio.play('explosion');
+    };
+    naval.onBossDefeated = (ship) => {
+      this.gainXp(300);
+      this.celebrate({ kind: 'quest', title: `${ship.name} is beaten!`, sub: 'The Reach will hear of this.' });
+    };
     naval.onPlayerSunk = () => this.die('Your ship went down with all hands.');
     naval.onPlayerDamaged = (a) => { this.w.post.damage(clamp(a / 40, 0.15, 1)); this.combatT = 20; };
     land.onPlayerDeath = () => this.die('Cut down on the sand.');
@@ -159,8 +179,9 @@ export class Game implements Tickable {
     this.combatT = Math.max(0, this.combatT - dt);
     this.tickWeather(dt);
     this.tickOperation();
+    this.tickSeaWorld(dt);
     for (const sh of this.w.naval.ships) {
-      if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && (this.w.coop?.earnsCredit(sh) ?? true)) { this.doomed.add(sh); void this.onSinking(sh); }
+      if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && this.earns(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
     }
 
     this.hudT -= dt;
@@ -180,6 +201,55 @@ export class Game implements Tickable {
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
     if (m === 'port') { audio.music('port'); audio.setAmbience({ sea: 0.6, wind: 0.3, ship: 0.3, jungle: 0, crowd: 0.9 }); }
+  }
+
+  /**
+   * The living sea: allied ships join as the captain's rank grows, battles between the Armada and rival pirates break
+   * out ahead of the player now and then (join in for prize money), and fortress islands man their shore batteries.
+   * The host of a co-op crew runs all of it.
+   */
+  private tickSeaWorld(dt: number) {
+    const { naval, islands } = this.w, me = naval.player;
+    if (this.mode !== 'sea' || !me || !(this.w.coop?.canSpawnWorld() ?? true)) return;
+    // Rank 16 and 18 each bring an allied ship.
+    const rank = rankOf(this.p.xp), want = (rank >= 16 ? 1 : 0) + (rank >= 18 ? 1 : 0);
+    this.allies = this.allies.filter((a) => a.alive && !a.sinking);
+    if (this.allies.length < want) {
+      const a = naval.spawnAlly(this.allies.length ? 'brigantine' : 'sloop', undefined, Math.min(5, 2 + Math.floor(rank / 6)));
+      this.allies.push(a);
+      hud.toast(`${a.name || 'A new ship'} joins your fleet!`, 'story', 4000);
+    }
+    // A battle ahead every few minutes once the story is under way.
+    this.battles = this.battles.filter((b) => !b.over);
+    this.battleT -= dt;
+    if (this.battleT <= 0 && this.p.done.includes('marooned') && !this.op?.fleet) {
+      this.battleT = 150 + Math.random() * 90;
+      const fwd = new THREE.Vector3(Math.sin(me.heading), 0, Math.cos(me.heading));
+      const c = me.position.clone().addScaledVector(fwd, 800);
+      const clear = islands.depthAt(c.x, c.z) > 25 && !this.battles.some((b) => b.center.distanceTo(c) < 1500);
+      if (clear) {
+        const n = chapterOf(new Set(this.p.done)), lvl = Math.min(5, n);
+        const b = naval.spawnBattle(c, { navy: Math.min(3, 1 + Math.floor(n / 2)), pirates: Math.min(3, 1 + Math.floor((n + 1) / 2)), level: lvl });
+        this.battles.push({ get over() { return b.over; }, center: c });
+        hud.toast('Gunfire on the horizon: the Armada and rival pirates are at it. Join in for prize money!', 'warn', 6000);
+        this.w.audio.play('drum_alert');
+      }
+    }
+    // Fortress islands man their batteries when the player comes near.
+    for (const isl of islands.list) {
+      if (!isl.batteries?.length || this.fortsAt.has(isl.id)) continue;
+      if (Math.hypot(me.position.x - isl.center.x, me.position.z - isl.center.z) > isl.radius + 1100) continue;
+      this.fortsAt.add(isl.id);
+      for (const b of isl.batteries) naval.spawnFort(b.pos, 4 + isl.danger, isl.danger, Math.atan2(b.dir.x, b.dir.z));
+      naval.onHazard?.('fort', `${isl.name}'s shore batteries are manned: stay out of range or silence them!`);
+    }
+  }
+
+  /** Whether a sinking ship pays the player: they (or their fleet) hurt her, or she was an operation's target. */
+  private earns(sh: Ship) {
+    const coop = this.w.coop;
+    if (coop?.active) return coop.earnsCredit(sh);
+    return sh.playerCredit > 0 || this.opShips.has(sh);
   }
 
   /** The crew set sail together: start next to the host (each captain keeps their own ship, progress and wallet). */
@@ -494,12 +564,18 @@ export class Game implements Tickable {
     if (!this.fleetSpawned && op.fleet && world && (d < isl.radius + 900 || coop?.partyNear(isl.center.x, isl.center.z, isl.radius + 900))) {
       this.fleetSpawned = true;
       const rng = new Rng(`${op.id}:fleet`);
+      let bossDone = false;
       op.fleet.forEach((f, i) => {
         const a = rng.range(0, Math.PI * 2);
         const r = isl.radius + 260 + i * 70;
         const pos = new THREE.Vector3(isl.center.x + Math.cos(a) * r, 0, isl.center.z + Math.sin(a) * r);
-        const s = this.w.naval.spawn(f.cls, f.faction, pos, a + Math.PI / 2, f.level);
-        if (f.name) s.name = f.name;
+        // A chapter's strongest ship is its boss: a named captain with a health bar.
+        const bossName = op.act && !bossDone && f.level >= 3 && f.faction !== 'merchant' ? (f.name ?? ACTS[op.act - 1].boss) : null;
+        const s = bossName
+          ? this.w.naval.spawnBoss(f.cls, pos, bossName, f.level, f.faction === 'navy' ? 'navy' : 'pirate')
+          : this.w.naval.spawn(f.cls, f.faction, pos, a + Math.PI / 2, f.level);
+        if (bossName) bossDone = true;
+        else if (f.name) s.name = f.name;
         this.opShips.add(s);
         coop?.markOpShip(s);
       });
@@ -584,7 +660,7 @@ export class Game implements Tickable {
     this.p.stats.sunk++;
     this.gainXp(XP.board);
     await this.reward(s, 1.25);
-    this.later(3, () => { if (s.alive) this.w.naval.remove(s); });
+    this.later(3, () => { this.w.naval.endBoarding(); if (s.alive) this.w.naval.remove(s); });
     this.checkOp();
   }
 

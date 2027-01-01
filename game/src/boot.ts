@@ -49,6 +49,7 @@ export async function boot(canvas: HTMLCanvasElement) {
 
   step(0.9, 'Reading the charts');
   const post = engine.add(new Post(engine));
+  naval.post = post;
   const game = new Game({ engine, env, post, audio, islands, naval, land, coop });
   engine.add(game);
   await game.init();
