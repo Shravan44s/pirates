@@ -15,7 +15,7 @@ import { ShipyardMenu } from './menus/Shipyard';
 import { BoardMenu, QuestsMenu, TreasureMapMenu } from './menus/Quests';
 import { DevToolbar, MockBackdrop } from './DevToolbar';
 import { initSettings } from './settings';
-import { openMenu, resume, useHud } from './useHud';
+import { resume, useHud } from './useHud';
 
 /**
  * The game page: the engine's canvas, and the whole interface over it (HUD, menus, touch controls, full screen).
@@ -97,20 +97,19 @@ export default function GameShell() {
     if (menu === 'map' && from === null && s.mode === 'land' && s.treasureMap && !s.treasureMap.found) hud.set({ menu: 'treasure' });
   }, [menu]);
 
-  // J opens and closes the quest log; M closes the treasure map. The game itself does not know these screens' keys.
+  // J (the game opens the quest log) and M (the treasure map) also close their screens. Caught first and stopped, so the
+  // game's input does not latch the press and open the screen again the moment it closes.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.repeat || e.target instanceof HTMLInputElement) return;
-      const s = hud.get();
-      const live = s.mode === 'sea' || s.mode === 'land' || s.mode === 'port' || s.mode === 'boarding';
-      if (e.code === 'KeyJ' && live && (s.menu === null || s.menu === 'quests')) {
-        if (s.menu) resume();
-        else openMenu('quests');
+      const m = hud.get().menu;
+      if ((e.code === 'KeyJ' && m === 'quests') || (e.code === 'KeyM' && m === 'treasure')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) resume();
       }
-      if (e.code === 'KeyM' && s.menu === 'treasure') resume();
     };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
+    addEventListener('keydown', key, true);
+    return () => removeEventListener('keydown', key, true);
   }, []);
 
   const playing = mode === 'sea' || mode === 'land' || mode === 'boarding' || mode === 'port' || mode === 'cutscene';
