@@ -181,14 +181,14 @@ export class Face {
     set('lid_l', lid, 0, 0, 0, 0, 0, swell);
     set('lid_r', lid, 0, 0, 0, 0, 0, swell);
     // Brows: down and pinched for anger, inner ends up for pain, lifted for surprise and joy.
-    const inner = s.browInner * 0.16, down = -s.browDown * 0.0035 + s.browUp * 0.004 + (s.browInner < 0 ? 0.002 : 0);
+    const inner = s.browInner * 0.26, down = -s.browDown * 0.0045 + s.browUp * 0.006 + (s.browInner < 0 ? 0.003 : 0);
     set('brow_l', 0, 0, inner, -s.browDown * 0.002, down, 0);
     set('brow_r', 0, 0, -inner, s.browDown * 0.002, down, 0);
     // Jaw: expression plus speech; a slack jaw in death.
     const jaw = Math.max(s.jaw * 0.32, talk * 0.16) + Math.sin(this.time * 0.7) * 0.004;
     set('jaw', jaw, 0, 0);
     // Mouth corners: up and back for a smile, out and down for a frown or a grimace.
-    const up = s.smile * 0.0045 - s.frown * 0.0025, back = -s.smile * 0.003, out = s.smile * 0.0025 + s.frown * 0.001;
+    const up = s.smile * 0.008 - s.frown * 0.004, back = -s.smile * 0.004, out = s.smile * 0.004 + s.frown * 0.0015;
     set('lip_l', 0, 0, 0, out, up, back);
     set('lip_r', 0, 0, 0, -out, up, back);
   }
