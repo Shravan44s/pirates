@@ -14,9 +14,10 @@ import type { Naval } from '../sea/naval';
 import type { Ship } from '../sea/ship';
 import type { Land } from '../land/land';
 import { cloud, type RunInfo } from './cloud';
-import { commands, hud, type Command, type MapMarker, type Operation } from '../ui-bridge/store';
-import { AMMO, ISLANDS, LOOT, SHIPS, type AmmoId, type ShipClass, type UpgradeTrack } from '../story/data';
-import { STORY, available, contracts, type OpDef } from './operations';
+import { commands, hud, type Command, type MapMarker, type Operation, type Quest } from '../ui-bridge/store';
+import { ACTS, AMMO, ISLANDS, LOOT, RANKS, SHIPS, TASK_REWARDS, XP, rankOf, type AmmoId, type ShipClass, type TaskKind, type UpgradeTrack } from '../story/data';
+import { STORY, available, chapterOf, contracts, type OpDef } from './operations';
+import { RULES } from './cloud-rules';
 import { newProgress, parseProgress, type Progress } from './state';
 import { Rng, clamp } from '../core/math';
 
@@ -52,6 +53,8 @@ export class Game implements Tickable {
   private timers: { at: number; fn: () => void }[] = [];
   private clock = 0;
   private saveT = SAVE_EVERY;
+  private completing = false;
+  private progressN = 0;
   private hudT = 0;
   private weatherT = 240;
   private course: { x: number; z: number } | null = null;
@@ -72,7 +75,7 @@ export class Game implements Tickable {
     naval.onPlayerSunk = () => this.die('Your ship went down with all hands.');
     naval.onPlayerDamaged = (a) => { this.w.post.damage(clamp(a / 40, 0.15, 1)); this.combatT = 20; };
     land.onPlayerDeath = () => this.die('Cut down on the sand.');
-    land.onEnemyKilled = () => { this.p.stats.kills++; if (this.p.active) this.p.active.killed++; this.checkOp(); };
+    land.onEnemyKilled = () => { this.p.stats.kills++; this.gainXp(XP.kill); if (this.p.active) this.p.active.killed++; this.checkOp(); };
     land.onChestOpened = (siteId) => void this.onChest(siteId);
     engine.input.onDeviceChange = (d) => hud.set({ device: d });
 
@@ -144,6 +147,7 @@ export class Game implements Tickable {
   private setMode(m: Mode) {
     this.mode = m;
     hud.set({ mode: m === 'title' ? 'title' : m === 'dead' ? 'dead' : m });
+    if (m !== 'title') this.pushProgress();
     const { audio } = this.w;
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
@@ -196,6 +200,8 @@ export class Game implements Tickable {
       this.p.island = island.id;
       this.setMode('land');
       hud.toast(`Ashore on ${island.name}`, 'info');
+      if (!this.p.visited.includes(island.id)) { this.p.visited.push(island.id); this.gainXp(XP.firstVisit, `First landing on ${island.name}`); }
+      this.checkOp();
     });
   }
 
@@ -347,9 +353,11 @@ export class Game implements Tickable {
     const avail = new Set(available(done).map((o) => o.id));
     const list: Operation[] = [
       ...STORY.map((o) => this.opCard(o, this.p.active?.id === o.id ? 'active' : done.has(o.id) ? 'done' : avail.has(o.id) ? 'available' : 'locked')),
-      ...(done.has('haven') ? contracts(this.p.day, done).map((o) => this.opCard(o, this.p.active?.id === o.id ? 'active' : 'available')) : []),
+      ...contracts(this.p.day, done).filter((o) => !this.p.tasksDone.includes(o.id))
+        .map((o) => this.opCard(o, this.p.active?.id === o.id ? 'active' : 'available')),
     ];
     hud.set({ operations: list });
+    this.pushProgress();
   }
 
   private opCard(o: OpDef, status: Operation['status']): Operation {
@@ -500,6 +508,7 @@ export class Game implements Tickable {
     a.found.push(siteId);
     this.p.dug.push(siteId);
     this.p.stats.digs++;
+    this.gainXp(XP.dig);
     this.w.islands.setDug?.(siteId);
     this.checkOp();
     void this.save(true);
@@ -509,6 +518,7 @@ export class Game implements Tickable {
   private async onSinking(s: Ship) {
     if (s.faction === 'player' || s.boarded) return;
     this.p.stats.sunk++;
+    this.gainXp(XP.sink);
     this.combatT = 12;
     if (this.opShips.has(s) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
     await this.reward(s);
@@ -521,6 +531,7 @@ export class Game implements Tickable {
     this.w.audio.play('crowd_cheer');
     if (this.opShips.has(s) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
     this.p.stats.sunk++;
+    this.gainXp(XP.board);
     await this.reward(s, 1.25);
     this.later(3, () => { if (s.alive) this.w.naval.remove(s); });
     this.checkOp();
@@ -552,29 +563,135 @@ export class Game implements Tickable {
     else if (op.kind === 'sink' || op.kind === 'convoy') done = a.sunk >= need;
     else if (op.kind === 'assault') done = a.killed >= need && (!op.fleet || a.sunk >= op.fleet.length);
     else if (op.kind === 'boss') done = a.sunk >= 1 && a.found.length >= 1;
-    else if (op.kind === 'reach') done = this.mode === 'port' && this.p.island === op.island;
+    else if (op.kind === 'reach') done = (this.mode === 'port' || this.mode === 'land') && this.p.island === op.island;
     if (op.kind === 'treasure' && this.digMap.size === 0 && a.found.length > 0) done = true;
     if (done) void this.completeOp(op);
     else this.pushObjective();
   }
 
   private async completeOp(op: OpDef) {
-    await this.closeRun('success');
+    if (this.completing) return;
+    this.completing = true;
+    const before = chapterOf(new Set(this.p.done));
+    const kind: TaskKind | null = op.task ?? (op.act ? 'story' : null);
+    let paid: { gold: number; jewels: number; diamonds: number } | null = null;
+    if (this.run && kind) {
+      // The server pays a task no sooner than task_after_start seconds into its run.
+      const age = (Date.now() - Date.parse(this.run.startedAt)) / 1000;
+      if (age < RULES.task_after_start + 1) await new Promise((r) => setTimeout(r, (RULES.task_after_start + 1 - age) * 1000));
+      const r = await cloud.completeTask(this.run.id, kind);
+      if (r.ok) { paid = r.reward; this.run = null; }
+    }
+    if (this.run) await this.closeRun('success');
     if (op.act && !this.p.done.includes(op.id)) this.p.done.push(op.id);
+    if (!op.act && !this.p.tasksDone.includes(op.id)) this.p.tasksDone.push(op.id);
     this.p.active = null;
     this.op = null;
     this.digMap.clear();
+    this.completing = false;
     this.w.audio.music('victory');
-    hud.toast(`Operation complete: ${op.title}`, 'story', 6000);
+    this.w.audio.play('crowd_cheer');
     this.w.post.flash(new THREE.Color(1, 0.85, 0.5), 0.35);
+    const xp = kind ? TASK_REWARDS[kind].xp : 100;
+    if (paid) this.p.stats.plunder += paid.gold;
+    this.celebrate({ kind: 'quest', title: op.title, sub: paid ? 'Complete! Reward paid.' : 'Complete!', reward: { ...(paid ?? { gold: 0, jewels: 0, diamonds: 0 }), xp } });
+    this.gainXp(xp);
     this.speak(op.outro);
     hud.set({ objective: null });
     await this.ensurePatrolRun();
     this.refreshOperations();
+    const after = chapterOf(new Set(this.p.done));
+    if (after > before || (op.id === 'drowned-crown')) {
+      const act = ACTS[before - 1], nextAct = ACTS[after - 1];
+      this.later(6, () => this.celebrate({ kind: 'chapter', title: `Chapter ${before} complete: ${act.title}`, sub: `Unlocked: ${act.unlock}` }));
+      if (after > before) this.later(13, () => this.celebrate({ kind: 'chapter', title: `Chapter ${after}: ${nextAct.title}`, sub: nextAct.sub }));
+    }
     const next = available(new Set(this.p.done))[0];
-    if (next) this.later(8, () => hud.toast(`New operation on the board: ${next.title}`, 'info', 5000));
+    if (next) {
+      this.p.tracked = next.id;
+      this.later(8, () => hud.toast(`Next: ${next.title}. Open the quest log (J) to set out.`, 'info', 6000));
+    }
     if (op.id === 'drowned-crown') this.later(6, () => hud.set({ subtitle: { speaker: 'The Gilded Reach', line: 'The Crown is yours. Your legend sails on: keep plundering.' } }));
     void this.save(true);
+  }
+
+  // ---------------------------------------------------------------- progression
+
+  /** Adds captain XP and celebrates a new rank. */
+  private gainXp(n: number, why?: string) {
+    const before = rankOf(this.p.xp);
+    this.p.xp += n;
+    const after = rankOf(this.p.xp);
+    if (why) hud.toast(`${why}: +${n} XP`, 'info', 3500);
+    if (after > before) {
+      const r = RANKS[after - 1];
+      this.later(1.5, () => this.celebrate({ kind: 'rank', title: `Rank ${after}: ${r.title}`, sub: r.reward || undefined }));
+    }
+    this.pushRank();
+  }
+
+  private celebrate(c: NonNullable<ReturnType<typeof hud.get>['celebrate']>) {
+    hud.set({ celebrate: c });
+    this.w.audio.play(c.kind === 'quest' ? 'coins' : 'crowd_cheer');
+    const token = c;
+    this.later(5.5, () => { if (hud.get().celebrate === token) hud.set({ celebrate: null }); });
+  }
+
+  private pushRank() {
+    const r = rankOf(this.p.xp), cur = RANKS[r - 1], nxt = RANKS[r] ?? null;
+    hud.set({ rank: { rank: r, title: cur.title, xp: this.p.xp, from: cur.xp, next: nxt?.xp ?? null, reward: nxt?.reward ?? '' } });
+  }
+
+  /** The quest log, the job board, the chapter and the rank. */
+  private pushProgress() {
+    const done = new Set(this.p.done), n = chapterOf(done), act = ACTS[n - 1];
+    const card = (o: OpDef, state: Quest['state']): Quest => {
+      const isl = ISLANDS.find((i) => i.id === o.island)!, k: TaskKind = o.task ?? 'story', r = TASK_REWARDS[k];
+      const active = this.p.active?.id === o.id;
+      return {
+        id: o.id, kind: k, title: o.title, blurb: o.blurb, danger: isl.danger, state,
+        next: active ? this.nextStep(o) : state === 'offered' ? `Accept, then sail to ${isl.name}` : 'Done',
+        target: { x: isl.x, z: isl.z, label: isl.name },
+        progress: active && o.count && o.kind !== 'reach' ? { done: this.progressOf(o), of: o.count } : null,
+        reward: { gold: r.gold, jewels: r.jewels, diamonds: r.diamonds, xp: r.xp },
+      };
+    };
+    const quests: Quest[] = [];
+    const main = (this.op && this.op.act ? this.op : null) ?? available(done)[0];
+    if (main) quests.push(card(main, this.p.active?.id === main.id ? 'active' : 'offered'));
+    for (const o of available(done)) if (o !== main) quests.push(card(o, 'offered'));
+    if (this.op && !this.op.act) quests.push(card(this.op, 'active'));
+    const board = contracts(this.p.day, done).filter((o) => !this.p.tasksDone.includes(o.id))
+      .map((o) => card(o, this.p.active?.id === o.id ? 'active' : 'offered'));
+    const tracked = this.p.active?.id ?? (this.p.tracked && quests.some((q) => q.id === this.p.tracked) ? this.p.tracked : main?.id ?? null);
+    hud.set({ quests, board, tracked, chapter: { n, title: act.title, sub: act.sub } });
+    this.pushRank();
+  }
+
+  private progressOf(o: OpDef) {
+    const a = this.p.active;
+    if (!a) return 0;
+    if (o.kind === 'treasure') return a.found.length;
+    if (o.kind === 'sink' || o.kind === 'convoy') return a.sunk;
+    if (o.kind === 'assault') return a.killed;
+    return 0;
+  }
+
+  /** The next thing to do for the active operation, as a short imperative. */
+  private nextStep(o: OpDef): string {
+    const isl = ISLANDS.find((i) => i.id === o.island)!;
+    const here = this.p.island === o.island && this.mode !== 'sea';
+    const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
+    const far = !me || Math.hypot(me.x - isl.x, me.z - isl.z) > isl.radius + 700;
+    const left = (o.count ?? 1) - this.progressOf(o);
+    switch (o.kind) {
+      case 'reach': return here ? 'Done' : isl.port ? `Sail to ${isl.name} and dock (F)` : `Sail to ${isl.name} and go ashore (F)`;
+      case 'sink': case 'convoy': return far ? `Sail to ${isl.name}` : `Sink the enemy ships (${left} left)`;
+      case 'assault': return here ? `Beat the defenders (${left} left)` : `Sail to ${isl.name} and go ashore (F)`;
+      case 'treasure': return here ? `Follow the map, search and dig (${left} left)` : `Sail to ${isl.name} and go ashore (F)`;
+      case 'boss': return this.p.active?.sunk ? 'Go ashore and dig up the Crown' : 'Sink the Iron Sovereign';
+    }
+    return o.blurb;
   }
 
   private pushObjective() {
@@ -625,7 +742,11 @@ export class Game implements Tickable {
     const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
     // The eye of the storm is always stormy.
     const storm = ISLANDS.find((i) => i.id === 'storms-eye')!;
-    if (me && Math.hypot(me.x - storm.x, me.z - storm.z) < 1100) {
+    const inStorm = !!me && Math.hypot(me.x - storm.x, me.z - storm.z) < 1100;
+    const h = hud.get().hazard;
+    if (inStorm && !h) hud.set({ hazard: { kind: 'storm', text: "The Storm's Eye: big waves, keep your sails short" } });
+    if (!inStorm && h?.kind === 'storm') hud.set({ hazard: null });
+    if (inStorm) {
       if (env.weather !== 'storm') env.setWeather('storm', 25);
       this.weatherT = 60;
       return;
@@ -684,6 +805,7 @@ export class Game implements Tickable {
       audio.setAmbience({ rain: env.storminess });
     }
     if (this.mode === 'sea' || this.mode === 'land') this.pushObjective();
+    if (this.mode !== 'title' && --this.progressN <= 0) { this.progressN = 4; this.pushProgress(); }
   }
 
   private captainCard() {
@@ -734,6 +856,25 @@ export class Game implements Tickable {
       case 'resume':
         engine.paused = false;
         hud.set({ menu: null });
+        break;
+      case 'acceptQuest':
+        await this.startOperation(c.id);
+        break;
+      case 'trackQuest':
+        this.p.tracked = c.id;
+        this.pushProgress();
+        break;
+      case 'abandonQuest':
+        if (this.p.active?.id === c.id) {
+          await this.closeRun('abandoned');
+          this.p.active = null;
+          this.op = null;
+          this.digMap.clear();
+          hud.set({ objective: null });
+          await this.ensurePatrolRun();
+          this.refreshOperations();
+          hud.toast('Quest abandoned. You can take it again from the board.', 'info');
+        }
         break;
       case 'startOperation':
         await this.startOperation(c.id);
