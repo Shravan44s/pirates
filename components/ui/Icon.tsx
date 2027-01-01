@@ -51,6 +51,14 @@ const P: Record<string, React.ReactNode> = {
   eye: (<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>),
   share: (<><path d="M12 15V3.5M8 7.5l4-4 4 4" /><path d="M7 11H5.5v9.5h13V11H17" /></>),
   plusSquare: (<><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8.5v7M8.5 12h7" /></>),
+  musket: (<><path d="M2 11.5h15.5l4-1.5v2.6l-4 .9H9.5" /><path d="M9.5 13.5 7 18H3.5l2.2-4.5" /><path d="M12 13.5c.3 1 1.2 1.4 2 1.1" /></>),
+  blunderbuss: (<><path d="M2.5 10.5h11l5-3v7.5l-5-2.5h-3" /><path d="M10.5 12.5 8.5 18H5l2-5.5" /><path d="M20.5 8.5l1.5-1M20.5 11h1.8M20.5 13.5l1.5 1" /></>),
+  compass: (<><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5 13.3 13.3 8.5 15.5l2.2-4.8z" /></>),
+  scroll: (<><path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8" /><path d="M6 4a2 2 0 0 0-2 2v1h4V6a2 2 0 0 0-2-2zM8 7v11a2 2 0 1 1-4 0v-1h4" /><path d="M11 9h5M11 12h5M11 15h3" opacity=".7" /></>),
+  warn: (<><path d="M12 3.5 21.5 20h-19z" /><path d="M12 10v4.5M12 17.2v.3" strokeWidth="2.2" /></>),
+  reload: (<><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4.5v4h-4" /><circle cx="12" cy="12" r="2.4" /></>),
+  skip: (<><path d="M4 5.5v13l8-6.5z" /><path d="M12 5.5v13l8-6.5z" /><path d="M21 5v14" /></>),
+  xmark: (<><path d="M6 6l12 12M18 6 6 18" strokeWidth="2.6" /><circle cx="12" cy="12" r="10" opacity=".35" strokeDasharray="2 3" /></>),
   rotate: (<><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M2.5 14A9.5 9.5 0 0 0 9 21.2M21.5 10A9.5 9.5 0 0 0 15 2.8" /><path d="M7 20l2 1.2-1 2M17 4l-2-1.2 1-2" /></>),
 };
 

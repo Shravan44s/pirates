@@ -13,7 +13,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../../../lib/env';
 import { getBrowserClient } from '../../../lib/supabase/client';
-import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
+import type { AmmoId, ShipClass, TaskKind, UpgradeTrack } from '../story/data';
 import {
   LocalEconomy, MAX_SEED, RULES, cleanName, freshLocal, freshOwned, freshStats, freshWallet, isAmmo, isLootKind, isShipClass, isTrack,
   saveBytes,
@@ -479,6 +479,11 @@ export function createCloud(opts: CloudOptions = {}) {
     /** The reward for sinking an enemy ship of this class during the run. */
     async sinkReward(run: string, shipClass: ShipClass): Promise<SinkResult> {
       const { base, answer } = await economyCall((e) => e.sinkReward(run, shipClass), 'pirates_sink_reward', { p_run: run, p_class: shipClass });
+      return { ...base, reward: answer?.reward ?? null, stats: answer?.stats ?? currentStats() };
+    },
+    /** Pays a finished task (story chapter, bounty, rescue, ...) once and closes its run as a success. */
+    async completeTask(run: string, kind: TaskKind): Promise<SinkResult> {
+      const { base, answer } = await economyCall((e) => e.completeTask(run, kind), 'pirates_complete_task', { p_run: run, p_kind: kind });
       return { ...base, reward: answer?.reward ?? null, stats: answer?.stats ?? currentStats() };
     },
     /** Ends the run. */

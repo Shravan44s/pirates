@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'Account', description: 'Sign in to k
 
 export default function AccountPage() {
   return (
-    <PageShell kicker="Account" title="Your captain's papers" intro="Play as a guest for as long as you like. Sign in when you want your progress on every device.">
+    <PageShell img={['/media/port.jpg']} kind="port" kicker="Account" title={<>Your captain&apos;s <span className="text-gilt">papers</span></>} intro="Play as a guest for as long as you like. Sign in when you want your progress on every device.">
       <AccountPanel />
     </PageShell>
   );

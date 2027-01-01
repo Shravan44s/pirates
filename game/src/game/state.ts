@@ -20,6 +20,14 @@ export interface Progress {
   /** Dig sites already emptied (per island) so the holes stay dug. */
   dug: string[];
   stats: { plunder: number; sunk: number; digs: number; kills: number; seconds: number };
+  /** Captain XP (rank = rankOf(xp)). */
+  xp: number;
+  /** Islands visited at least once (first visits give XP and an arrival shot). */
+  visited: string[];
+  /** Side tasks finished (ids), so a finished one leaves the board. */
+  tasksDone: string[];
+  /** Quest id the HUD tracks. */
+  tracked: string | null;
   settings: Record<string, number | boolean | string>;
 }
 
@@ -35,6 +43,10 @@ export function newProgress(): Progress {
     timeOfDay: 16.5,
     dug: [],
     stats: { plunder: 0, sunk: 0, digs: 0, kills: 0, seconds: 0 },
+    xp: 0,
+    visited: [],
+    tasksDone: [],
+    tracked: null,
     settings: {},
   };
 }
@@ -59,6 +71,10 @@ export function parseProgress(raw: unknown): Progress {
     timeOfDay: num(r.timeOfDay, d.timeOfDay),
     dug: strs(r.dug),
     stats: { ...d.stats, ...(r.stats ?? {}) },
+    xp: Math.max(0, num(r.xp, 0)),
+    visited: strs(r.visited),
+    tasksDone: strs(r.tasksDone).slice(-200),
+    tracked: typeof r.tracked === 'string' ? r.tracked : null,
     settings: r.settings && typeof r.settings === 'object' ? r.settings : {},
   };
 }

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { AMMO, SHIPS, UPGRADES, type AmmoId, type ShipClass, type UpgradeTrack } from '@game/story/data';
+import { AMMO, SHIPS, UNLOCK_TRACKS, UPGRADES, WEAPONS, weaponAt, type AmmoId, type ShipClass, type UpgradeTrack, type WeaponId } from '@game/story/data';
 import { commands } from '@game/ui-bridge/store';
 import { Icon } from '@/components/ui/Icon';
 import { resume, useHud, useHudShallow } from '../useHud';
@@ -21,10 +21,30 @@ const MAX = {
   cargo: Math.max(...Object.values(SHIPS).map((s) => s.cargo)),
 };
 
-const TRACK_ICON: Record<UpgradeTrack, string> = { hull: 'ship', sails: 'sailUp', cannons: 'cannon', crew: 'crew', blade: 'cutlass', pistol: 'pistol', vitality: 'heart' };
+const TRACK_ICON: Record<UpgradeTrack, string> = { hull: 'ship', sails: 'sailUp', cannons: 'cannon', crew: 'crew', blade: 'cutlass', pistol: 'pistol', vitality: 'heart',
+  musket: 'musket', blunderbuss: 'blunderbuss', grenades: 'bomb', cargo: 'chest', figurehead: 'star', gear: 'user' };
+
+const SHIP_TRACKS: UpgradeTrack[] = ['hull', 'sails', 'cannons', 'crew', 'cargo', 'figurehead'];
+const CAPTAIN_TRACKS: UpgradeTrack[] = ['vitality', 'gear'];
+const WEAPON_ORDER: WeaponId[] = ['cutlass', 'pistol', 'musket', 'blunderbuss', 'grenade'];
+
+/** What is still missing to buy something, or a plain "You can afford this". */
+function Afford({ wallet, cost }: { wallet: Purse; cost: { gold: number; jewels?: number; diamonds?: number } }) {
+  const miss = [
+    [cost.gold - wallet.gold, 'gold'], [(cost.jewels ?? 0) - wallet.jewels, 'jewels'], [(cost.diamonds ?? 0) - wallet.diamonds, 'diamonds'],
+  ].filter(([n]) => (n as number) > 0) as [number, string][];
+  return miss.length ? (
+    <span className="text-[11px] font-semibold text-[#ff9a8a]">Need {miss.map(([n, w]) => `${n.toLocaleString('en-US')} ${w}`).join(' + ')}</span>
+  ) : (
+    <span className="flex items-center gap-1 text-[11px] font-bold text-jewel"><Icon name="check" size={13} /> You can afford this</span>
+  );
+}
 const TRACK_EFFECT: Record<UpgradeTrack, string> = {
   hull: '+15% hull per level', sails: '+5% speed, +8% turning', cannons: '−10% reload, +10% damage', crew: '+20% crew: faster reload and repair',
   blade: '+15% sword damage', pistol: '+1 shot and faster reload', vitality: '+20 health per level',
+  musket: 'Long-range shot; then +damage, faster reload', blunderbuss: 'Close-range spread; then +damage, faster reload',
+  grenades: 'Throwable blast; then +damage, more grenades', cargo: '+25% hold per level', figurehead: '+8% crew morale per level',
+  gear: 'Tougher, faster captain',
 };
 
 function StatBar({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
@@ -121,11 +141,11 @@ function Ships({ wallet }: { wallet: Purse }) {
   );
 }
 
-function Upgrades({ wallet }: { wallet: Purse }) {
+function Upgrades({ wallet, tracks }: { wallet: Purse; tracks: UpgradeTrack[] }) {
   const levels = useHud((s) => s.owned?.upgrades);
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      {(Object.keys(UPGRADES) as UpgradeTrack[]).map((t, i) => {
+      {tracks.map((t, i) => {
         const u = UPGRADES[t];
         const lv = levels?.[t] ?? 0;
         const next = u.levels[lv];
@@ -149,6 +169,7 @@ function Upgrades({ wallet }: { wallet: Purse }) {
                     <div className="min-w-0">
                       <p className="truncate text-[12.5px] font-semibold text-parchment/85">{next.label}</p>
                       <Cost gold={next.gold} jewels={next.jewels} diamonds={next.diamonds} wallet={wallet} size={12} />
+                      <Afford wallet={wallet} cost={next} />
                     </div>
                     <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold shrink-0 px-4 py-2 text-[10px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">
                       Level {lv + 1}
@@ -158,6 +179,62 @@ function Upgrades({ wallet }: { wallet: Purse }) {
                   <p className="flex items-center gap-1.5 text-[12px] font-bold text-gold"><Icon name="star" size={14} /> Mastered: {u.levels[4].label}</p>
                 )}
               </div>
+            </div>
+          </motion.article>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Hand weapons: what each does at the level you own, what the next level gives, and the price. */
+function Weapons({ wallet }: { wallet: Purse }) {
+  const levels = useHud((s) => s.owned?.upgrades);
+  const max = { damage: weaponAt('grenade', 5).damage, range: weaponAt('musket', 5).range, reload: WEAPONS.musket.reload };
+  return (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {WEAPON_ORDER.map((id, i) => {
+        const w = WEAPONS[id], t = w.track, u = UPGRADES[t];
+        const locked = UNLOCK_TRACKS.includes(t);
+        const lv = levels?.[t] ?? 0;
+        const owned = !locked || lv > 0;
+        const at = weaponAt(id, locked ? Math.max(1, lv) : lv + 1);
+        const next = u.levels[lv];
+        const afford = next ? canPay(wallet, next) : false;
+        return (
+          <motion.article key={id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: glide, delay: i * 0.05 }} className={`glass relative flex flex-col rounded-[14px] p-4 ${owned ? '' : 'opacity-95'}`}>
+            <div className="flex items-start gap-3">
+              <span className={`grid h-14 w-14 shrink-0 place-items-center rounded-xl ring-1 ${owned ? 'bg-gold/10 text-gold-bright ring-gold/30' : 'bg-white/[0.04] text-parchment/40 ring-white/10'}`}><Icon name={TRACK_ICON[t]} size={30} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="truncate font-engraved text-[17px] font-bold uppercase tracking-[0.08em] text-parchment">{w.name}</h3>
+                  {owned ? (
+                    <div className="flex shrink-0 gap-1">{u.levels.map((_, k) => <span key={k} className={`h-2 w-4 rounded-sm ${k < lv ? 'bg-gold' : 'bg-parchment/15'}`} />)}</div>
+                  ) : (
+                    <span className="engraved-label flex items-center gap-1 rounded bg-black/50 px-2 py-0.5 text-[10px] text-parchment/70"><Icon name="lock" size={11} /> Locked</span>
+                  )}
+                </div>
+                <p className="text-[12px] text-parchment/55">{w.blurb}</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <StatBar label="Damage" value={at.damage} max={max.damage} text={`${Math.round(at.damage)}${w.shots > 1 ? `×${w.shots}` : ''}`} />
+              <StatBar label="Range" value={at.range} max={max.range} text={`${Math.round(at.range)} m`} />
+              <StatBar label="Reload" value={at.reload ? max.reload - at.reload + 0.3 : max.reload} max={max.reload} text={at.reload ? `${at.reload.toFixed(1)} s` : 'None'} />
+            </div>
+            <div className="mt-auto flex items-center justify-between gap-3 border-t border-white/[0.07] pt-3">
+              {next ? (
+                <div className="min-w-0">
+                  <p className="truncate text-[12.5px] font-semibold text-parchment/85">{owned ? next.label : `Buy: ${next.label}`}</p>
+                  <Cost gold={next.gold} jewels={next.jewels} diamonds={next.diamonds} wallet={wallet} size={12} />
+                  <Afford wallet={wallet} cost={next} />
+                </div>
+              ) : <p className="flex items-center gap-1.5 text-[12px] font-bold text-gold"><Icon name="star" size={14} /> Mastered</p>}
+              {next && (
+                <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold mt-3 shrink-0 px-4 py-2 text-[11px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">
+                  {owned ? `Level ${lv + 1}` : 'Buy'}
+                </button>
+              )}
             </div>
           </motion.article>
         );
@@ -207,17 +284,19 @@ export function ShipyardMenu() {
   const wallet = useHudShallow((s) => ({ ...s.wallet }));
   return (
     <MenuScreen
-      title="Shipyard"
+      title="Shipyard & outfitter"
       kicker="Blackwater Cove"
       onClose={resume}
-      tabs={[{ id: 'ships', label: 'Ships' }, { id: 'upgrades', label: 'Upgrades' }, { id: 'ammo', label: 'Shot' }]}
+      tabs={[{ id: 'ships', label: 'Ships' }, { id: 'upgrades', label: 'Ship upgrades' }, { id: 'weapons', label: 'Weapons' }, { id: 'captain', label: 'Captain' }, { id: 'ammo', label: 'Ammo' }]}
       tab={tab}
       onTab={setTab}
       right={<Wallet compact />}
     >
       <motion.div key={tab} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.45, ease: glide }}>
         {tab === 'ships' && <Ships wallet={wallet} />}
-        {tab === 'upgrades' && <Upgrades wallet={wallet} />}
+        {tab === 'upgrades' && <Upgrades wallet={wallet} tracks={SHIP_TRACKS} />}
+        {tab === 'weapons' && <Weapons wallet={wallet} />}
+        {tab === 'captain' && <Upgrades wallet={wallet} tracks={CAPTAIN_TRACKS} />}
         {tab === 'ammo' && <AmmoTab wallet={wallet} />}
       </motion.div>
     </MenuScreen>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { motion, useSpring, useTransform } from 'motion/react';
-import { useHud, useHudShallow } from '../useHud';
+import { useHud, useHudShallow, waypointOf } from '../useHud';
 
 const SPAN = 180; // degrees visible across the strip
 const LABELS: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
@@ -23,7 +23,7 @@ function useUnwrapped(target: number) {
 export function Compass({ narrow = false }: { narrow?: boolean }) {
   const yaw = useHud((s) => s.compass);
   const wind = useHudShallow((s) => ({ dir: s.wind.dir, speed: s.wind.speed }));
-  const objective = useHudShallow((s) => ({ x: s.objective?.x, z: s.objective?.z, title: s.objective?.title }));
+  const objective = useHudShallow((s) => { const w = waypointOf(s); return { x: w?.x, z: w?.z, title: w?.label }; });
   const player = useHud((s) => s.markers.find((m) => m.kind === 'player'));
   const heading = useUnwrapped(deg(yaw));
   const h = useSpring(heading, { stiffness: 120, damping: 24 });
@@ -36,7 +36,10 @@ export function Compass({ narrow = false }: { narrow?: boolean }) {
     const d = ((((to - heading) % 360) + 540) % 360) - 180;
     return Math.abs(d) > SPAN / 2 ? null : 50 + (d / SPAN) * 100;
   };
-  const obj = objective.x !== undefined && objective.z !== undefined && player ? bearing(deg(Math.atan2(objective.x - player.x, objective.z - player.z))) : null;
+  // The waypoint never leaves the strip: behind you, it waits at the nearer edge as an arrow.
+  const objDeg = objective.x !== undefined && objective.z !== undefined && player ? ((((deg(Math.atan2(objective.x - player.x, objective.z - player.z)) - heading) % 360) + 540) % 360) - 180 : null;
+  const obj = objDeg === null ? null : Math.abs(objDeg) > SPAN / 2 - 12 ? (objDeg < 0 ? 14 : 86) : 50 + (objDeg / SPAN) * 100;
+  const objEdge = objDeg !== null && Math.abs(objDeg) > SPAN / 2 - 12 ? (objDeg < 0 ? 'left' : 'right') : null;
   const windAt = bearing(deg(wind.dir));
   const windRel = deg(wind.dir) - heading;
 
@@ -68,7 +71,11 @@ export function Compass({ narrow = false }: { narrow?: boolean }) {
         </motion.div>
         {obj !== null && (
           <span className="absolute top-0.5 -translate-x-1/2 text-gold drop-shadow-[0_0_6px_rgba(232,182,76,.9)]" style={{ left: `${obj}%` }} title={objective.title}>
-            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 11 1 3.5a5 5 0 1 1 10 0Z" fill="currentColor" /><circle cx="6" cy="4.5" r="1.6" fill="#1a1205" /></svg>
+            {objEdge ? (
+              <svg width="14" height="14" viewBox="0 0 14 14" className={objEdge === 'left' ? 'rotate-180' : ''}><path d="M3 2 11 7 3 12z" fill="currentColor" /></svg>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 11 1 3.5a5 5 0 1 1 10 0Z" fill="currentColor" /><circle cx="6" cy="4.5" r="1.6" fill="#1a1205" /></svg>
+            )}
           </span>
         )}
         {windAt !== null && (

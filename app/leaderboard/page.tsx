@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'Leaderboard', description: 'The most
 
 export default function LeaderboardPage() {
   return (
-    <PageShell kicker="Hall of infamy" title="Leaderboard" intro="The most feared captains of the Gilded Reach, ranked by plunder.">
+    <PageShell img={['/media/sea.jpg']} kind="sea" kicker="Leaderboard" title={<>Hall of <span className="text-gilt">infamy</span></>} intro="The most feared captains of the Gilded Reach, ranked by plunder.">
       <LeaderboardTable />
     </PageShell>
   );

@@ -5,21 +5,21 @@ import { Icon } from './Icon';
 export const KEY_LABEL: Record<Action, string> = {
   fire: 'LMB', aim: 'RMB', jump: 'Space', sprint: 'Shift', dodge: 'V', crouch: 'C', interact: 'E', reload: 'R', throw: 'G',
   fireLeft: 'Q', fireRight: 'E', sailUp: 'W', sailDown: 'S', spyglass: 'Z', anchor: 'Space', board: 'F', map: 'M', pause: 'Esc',
-  inventory: 'Tab', camera: 'T', weapon1: '1', weapon2: '2', weapon3: '3', ammoNext: 'R',
+  inventory: 'Tab', camera: 'T', weapon1: '1', weapon2: '2', weapon3: '3', ammoNext: 'R', quests: 'J',
 };
 
 /** Standard gamepad buttons per action (Xbox names); mirrors PAD_BUTTONS in input.ts. */
 export const PAD_LABEL: Record<Action, string> = {
   jump: 'A', anchor: 'A', dodge: 'B', interact: 'X', reload: 'X', board: 'Y', weapon1: 'Y', fireLeft: 'LB', throw: 'LB', fireRight: 'RB',
   aim: 'LT', fire: 'RT', map: 'View', pause: 'Menu', sprint: 'LS', crouch: 'RS', camera: 'RS', sailUp: 'Up', sailDown: 'Down',
-  ammoNext: 'Left', spyglass: 'Right', weapon2: 'Y', weapon3: 'Y', inventory: 'View',
+  ammoNext: 'Left', spyglass: 'Right', weapon2: 'Y', weapon3: 'Y', inventory: 'View', quests: 'View',
 };
 
 /** Icons used on the touch buttons and in touch prompts. */
 export const TOUCH_ICON: Record<Action, string> = {
   fire: 'cutlass', aim: 'block', jump: 'jump', sprint: 'wind', dodge: 'dodge', crouch: 'chevron', interact: 'hand', reload: 'round', throw: 'bomb',
   fireLeft: 'cannon', fireRight: 'cannon', sailUp: 'sailUp', sailDown: 'sailDown', spyglass: 'spyglass', anchor: 'anchor', board: 'swords',
-  map: 'map', pause: 'pause', inventory: 'chest', camera: 'eye', weapon1: 'cutlass', weapon2: 'pistol', weapon3: 'bomb', ammoNext: 'round',
+  map: 'map', pause: 'pause', inventory: 'chest', camera: 'eye', weapon1: 'cutlass', weapon2: 'pistol', weapon3: 'bomb', ammoNext: 'round', quests: 'map',
 };
 
 const PAD_COLOR: Record<string, string> = { A: '#5cc26b', B: '#e0574a', X: '#4b8fe0', Y: '#e8c14a' };
