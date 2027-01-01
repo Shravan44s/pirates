@@ -110,6 +110,12 @@ export interface DirectorOptions {
   take?: () => void;
   /** Give it back. */
   give?: () => void;
+  /**
+   * Called after the director moves the camera each frame. The sky dome follows the camera in the environment's own
+   * update, which runs before the director: pass `() => env.sky.mesh.position.copy(engine.camera.position)` so fast
+   * moves and cuts never look outside the dome.
+   */
+  afterCamera?: () => void;
 }
 
 /** Every action, drained while a cutscene plays so no press leaks into gameplay afterwards. */
@@ -356,6 +362,7 @@ export class Director implements Tickable {
     }
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
+    this.o.afterCamera?.();
     const f = s.focus;
     if (f === undefined || f === null) this.o.post?.setFocus(null);
     else this.o.post?.setFocus(f === 'target' ? cam.position.distanceTo(l.lookCur) : keyed(f, e));
@@ -404,6 +411,7 @@ export class Director implements Tickable {
     cam.quaternion.slerpQuaternions(this.bQuat, cam.quaternion, w);
     const fov = this.bFov + (this.savedFov - this.bFov) * w;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    this.o.afterCamera?.();
   }
 
   dispose() {

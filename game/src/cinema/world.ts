@@ -30,6 +30,9 @@ export interface CinemaWorld {
 export const floorOf = (ocean: OceanAPI, islands: IslandsAPI) => (x: number, z: number) =>
   Math.max(ocean.heightAt(x, z), islands.groundHeight(x, z));
 
+/** For DirectorOptions.afterCamera: keeps the sky dome centred on the camera after the director moves it. */
+export const syncSky = (env: Environment, camera: THREE.Camera) => () => { env.sky.mesh.position.copy(camera.position); };
+
 const _fwd = new THREE.Vector3();
 /**
  * Ship frame for shot keys: origin at the drawn (interpolated) hull, turning with its heading but ignoring roll and

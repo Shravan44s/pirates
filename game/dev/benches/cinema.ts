@@ -20,7 +20,7 @@ import { Naval } from '@game/sea/naval';
 import { Land } from '@game/land/land';
 import { hudStore } from '@game/ui-bridge/store';
 import { Director } from '@game/cinema/director';
-import { floorOf, type CinemaWorld } from '@game/cinema/world';
+import { floorOf, syncSky, type CinemaWorld } from '@game/cinema/world';
 import { introSequence } from '@game/cinema/intro';
 
 const vec = (s: string | null) => (s ? new THREE.Vector3(...s.split(',').map(Number)) : null);
@@ -42,7 +42,7 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   naval.camera.disable();
   land.setCameraActive(false);
   engine.add({ update: () => islands.update(engine.camera.position) });
-  const director = engine.add(new Director({ engine, post, floor: floorOf(ocean, islands) }));
+  const director = engine.add(new Director({ engine, post, floor: floorOf(ocean, islands), afterCamera: syncSky(env, engine.camera) }));
   const w: CinemaWorld = { engine, env, ocean, islands, naval, vfx, audio, land, director };
 
   env.setTimeOfDay(Number(params.get('hour') ?? 17));
@@ -83,7 +83,7 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
     const go = async () => { do await play(shot); while (params.get('loop') === '1'); };
     void go();
   }
-  return { w, play, log, director, sloop, current: () => director.current };
+  return { w, play, log, director, sloop, current: () => director.current, intro: () => introSequence(w, { ship: sloop }) };
 }
 
 /** A stand-in for the website's letterbox, title card and subtitles, so shots can be reviewed in the bench. */
