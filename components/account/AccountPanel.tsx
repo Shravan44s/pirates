@@ -38,32 +38,32 @@ export function AccountPanel() {
   };
 
   if (!ready) {
-    return <div className="glass h-64 animate-pulse rounded-[28px]" />;
+    return <div className="h-64 animate-pulse rounded-xl bg-white/[0.035] ring-1 ring-white/[0.08] backdrop-blur-md" />;
   }
 
   return (
     <div className="grid gap-5 md:grid-cols-[1.2fr_1fr]">
-      <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: glide }} className="glass rounded-[28px] p-6 sm:p-8">
+      <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: glide }} className="rounded-xl bg-white/[0.035] ring-1 ring-white/[0.08] backdrop-blur-md p-6 sm:p-8">
         {!available && (
           <>
             <Icon name="anchor" size={32} className="text-gold" />
-            <h2 className="mt-4 font-engraved text-2xl font-bold text-parchment">Cloud saves are on their way</h2>
+            <h2 className="mt-4 headline text-[34px] text-parchment">Cloud saves are on their way</h2>
             <p className="mt-3 leading-relaxed text-parchment/70">
               Accounts are not switched on for this copy of the game yet. You can still play everything as a guest: your captain, ships and
               gold are saved in this browser.
             </p>
-            <Link href="/play" className="btn-gold mt-7 px-8 py-3.5 text-sm">Play as a guest</Link>
+            <Link href="/play" className="btn-gold mt-7 h-12 px-8 text-sm">Play as a guest</Link>
           </>
         )}
 
         {available && !user && (
           <>
-            <h2 className="font-engraved text-2xl font-bold text-parchment">Sign in to save across devices</h2>
+            <h2 className="headline text-[34px] text-parchment">Sign in to save across devices</h2>
             <p className="mt-2 leading-relaxed text-parchment/65">
               Keep one captain on your phone and your laptop. The same login works for Shift-back. The first time you sign in, the game offers to
               bring your guest progress along.
             </p>
-            <button disabled={busy} onClick={() => run(() => auth!.signInWithGoogle('/account'))} className="mt-7 flex w-full items-center justify-center gap-3 rounded-full bg-parchment py-3.5 font-semibold text-ink transition hover:bg-white disabled:opacity-60">
+            <button disabled={busy} onClick={() => run(() => auth!.signInWithGoogle('/account'))} className="mt-7 flex w-full items-center justify-center gap-3 rounded-md bg-parchment py-3.5 font-semibold text-ink transition hover:bg-white disabled:opacity-60">
               <GoogleMark /> Continue with Google
             </button>
             <div className="my-6 flex items-center gap-3 text-[11px] uppercase tracking-[0.2em] text-parchment/35"><span className="h-px flex-1 bg-white/10" />or<span className="h-px flex-1 bg-white/10" /></div>
@@ -87,8 +87,8 @@ export function AccountPanel() {
                   className="flex flex-col gap-3 sm:flex-row"
                 >
                   <label className="sr-only" htmlFor="email">Email</label>
-                  <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 rounded-full border border-white/12 bg-black/30 px-5 py-3.5 text-parchment outline-none placeholder:text-parchment/30 focus:border-gold/60" />
-                  <button disabled={busy} className="btn-ghost px-6 py-3.5 text-xs disabled:opacity-60">Email me a link</button>
+                  <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 rounded-md border border-white/12 bg-black/30 px-5 py-3.5 text-parchment outline-none placeholder:text-parchment/30 focus:border-gold/60" />
+                  <button disabled={busy} className="btn-ghost h-12 px-6 text-xs disabled:opacity-60">Email me a link</button>
                 </motion.form>
               )}
             </AnimatePresence>
