@@ -107,7 +107,7 @@ body {
   animation: grain-shift 0.9s steps(6) infinite;
 }
 .text-gilt {
-  background: linear-gradient(180deg, #fff6d8 0%, #f6d27c 45%, #d39a35 100%);
+  background: linear-gradient(180deg, #fff8e0 0%, #fadf98 40%, #eab656 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

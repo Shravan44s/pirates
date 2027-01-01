@@ -13,7 +13,7 @@ export function Painted({ kind }: { kind: SceneKind }) {
         {PLATES[kind]()}
       </svg>
       {(kind === 'hero' || kind === 'sea' || kind === 'ship') && (
-        <div className={`absolute ${kind === 'hero' ? 'bottom-[14%] right-[4%] w-[min(60vw,900px)] max-sm:right-[-30%] max-sm:w-[130vw] max-sm:bottom-[34%]' : 'bottom-[10%] left-[8%] w-[min(50vw,760px)] max-sm:left-[-10%] max-sm:w-[110vw] max-sm:bottom-[38%]'}`}>
+        <div className={`absolute ${kind === 'hero' ? 'bottom-[14%] right-[4%] w-[min(60vw,900px)] max-sm:right-[-22%] max-sm:w-[112vw] max-sm:bottom-[52%]' : 'bottom-[10%] left-[8%] w-[min(50vw,760px)] max-sm:left-[-10%] max-sm:w-[110vw] max-sm:bottom-[38%]'}`}>
           <GalleonArt className={`h-auto w-full ${kind === 'hero' ? '' : '-scale-x-100'}`} />
         </div>
       )}
@@ -58,8 +58,8 @@ function Palm({ x, y, s = 1, lean = 1 }: { x: number; y: number; s?: number; lea
   });
   return (
     <g fill="none" stroke="#07080a" strokeLinecap="round">
-      <path d={`M${x} ${y} Q ${x + 10 * lean * s} ${y - 160 * s} ${top.x} ${top.y}`} strokeWidth={14 * s} />
-      {fronds.map((d, i) => <path key={i} d={d} strokeWidth={10 * s} />)}
+      <path d={`M${x} ${y} Q ${x + 10 * lean * s} ${y - 160 * s} ${top.x} ${top.y}`} strokeWidth={9 * s} />
+      {fronds.map((d, i) => <path key={i} d={d} strokeWidth={6 * s} />)}
     </g>
   );
 }
@@ -70,7 +70,7 @@ function Figure({ x, s = 1, hat = true, tone = '#07080a' }: { x: number; s?: num
       <path d="M-120 0 C -110 -140 -90 -220 -60 -260 L 60 -260 C 90 -220 110 -140 120 0 Z" />
       <path d="M-62 -258 C -40 -300 40 -300 62 -258 L 40 -240 L -40 -240 Z" />
       <circle cx="0" cy="-320" r="44" />
-      {hat && <path d="M-95 -350 C -60 -335 60 -335 95 -350 C 80 -330 60 -322 40 -320 C 30 -380 -30 -380 -40 -320 C -60 -322 -80 -330 -95 -350 Z" />}
+      {hat && <path d="M-118 -346 C -70 -322 70 -322 118 -346 C 106 -326 82 -318 56 -318 L 44 -336 C 40 -398 -40 -398 -44 -336 L -56 -318 C -82 -318 -106 -326 -118 -346 Z" />}
     </g>
   );
 }
@@ -128,7 +128,7 @@ const PLATES: Record<SceneKind, () => React.ReactNode> = {
       <path d="M1000 640 L 1000 470 L 1040 470 L 1040 450 L 1070 450 L 1070 470 L 1120 470 L 1120 440 L 1150 440 L 1150 470 L 1300 470 L 1300 430 L 1380 430 L 1380 640 Z" fill="#3a2424" opacity="0.75" />
       <path d="M1340 430 V 340 M1340 345 L 1400 360 L 1340 380" stroke="#3a2424" strokeWidth="5" fill="#8a2b1d" opacity="0.8" />
       <path d="M0 700 C 300 640 600 660 900 690 C 1200 720 1400 680 1600 700 V 900 H 0 Z" fill="#0a0809" />
-      <Palm x={180} y={720} s={1.5} lean={1} />
+      <Palm x={180} y={720} s={1.2} lean={1} />
       <Palm x={330} y={720} s={1.05} lean={-0.6} />
       <Palm x={1460} y={720} s={1.35} lean={-1} />
       <Figure x={760} s={0.42} />
@@ -140,13 +140,8 @@ const PLATES: Record<SceneKind, () => React.ReactNode> = {
     <>
       <Sky id="p-tre" stops={[[0, '#070605'], [0.5, '#1d130b'], [1, '#0b0705']]} />
       <Glow x={800} y={520} r={560} color="#ffb450" o={0.45} />
-      <g transform="translate(800 520) rotate(-6)">
-        <rect x="-360" y="-230" width="720" height="460" rx="10" fill="#d9bd85" opacity="0.92" />
-        <rect x="-360" y="-230" width="720" height="460" rx="10" fill="none" stroke="#6b4a22" strokeWidth="6" opacity="0.5" />
-        <path d="M-220 -40 C -160 -160 60 -190 180 -110 C 280 -40 240 120 100 160 C -40 200 -260 120 -220 -40 Z" fill="#a99a62" stroke="#4a3216" strokeWidth="5" />
-        <path d="M-300 160 C -180 60 -40 120 60 40" fill="none" stroke="#8a2b1d" strokeWidth="6" strokeDasharray="4 18" strokeLinecap="round" />
-        <path d="M40 10 L 90 60 M90 10 L 40 60" stroke="#8a2b1d" strokeWidth="12" strokeLinecap="round" />
-      </g>
+      <path d="M200 760 C 420 620 560 700 760 560 S 1100 420 1240 330" fill="none" stroke="#c8873a" strokeWidth="5" strokeDasharray="4 22" strokeLinecap="round" opacity="0.5" />
+      <path d="M1215 305 L 1265 355 M1265 305 L 1215 355" stroke="#c8532a" strokeWidth="12" strokeLinecap="round" opacity="0.7" />
       <rect width="1600" height="900" fill="#000" opacity="0.15" />
     </>
   ),

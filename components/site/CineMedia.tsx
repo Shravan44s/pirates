@@ -60,7 +60,6 @@ export function CineMedia({ img, video, kind, alt = '', preload = false, push = 
             alt={alt}
             fill
             sizes="100vw"
-            quality={72}
             preload={preload}
             loading={preload ? 'eager' : 'lazy'}
             onLoad={() => setShown(true)}

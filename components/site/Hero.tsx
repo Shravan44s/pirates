@@ -41,7 +41,7 @@ export function Hero({ missions }: { missions: number }) {
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2, delay: 0.2 }} className="engraved-label flex items-center gap-3 text-[11px] text-gold-bright sm:text-[13px]">
           <span className="h-px w-8 bg-gold/80" /> A pirate adventure · Free in your browser
         </motion.p>
-        <h1 className="headline mt-4 text-[clamp(3.6rem,15.5vw,11.5rem)] text-parchment [text-shadow:0_6px_40px_rgba(0,0,0,.45)]">
+        <h1 className="headline mt-4 text-[clamp(3.6rem,15.5vw,11.5rem)] text-parchment drop-shadow-[0_8px_30px_rgba(0,0,0,.35)]">
           <Rise delay={0.35}>The Drowned</Rise>
           <Rise delay={0.5} className="text-gilt">Crown</Rise>
         </h1>
