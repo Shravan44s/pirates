@@ -2,11 +2,13 @@
  * Character lineup: every variant side by side on sand in warm late-afternoon light, slowly turning.
  *   ?anim=<clip>     play a clip on everyone (default idle; walk/jog/sprint move them on the spot at the gait speed)
  *   ?v=<variant>     only that variant (several seeds)      ?n=<count> how many per variant (default 1)
- *   ?spin=0          stop the turntable                     ?close=1 camera on the faces
+ *   ?spin=0          stop the turntable                     ?close=1 camera on the upper bodies, close=face on the face
  *   ?gear=<slot>     show a gear slot on everyone (swordHand, pistolHand, shovelHand, lanternHand, bombHand)
  *   ?upper=<clip>    hold an upper-body clip (pistolAim, swordIdle, carry)
  *   ?figures=1       background figures instead: helmsman, sailors at the rail, a night watchman, townsfolk talking
  *   ?post=0          no post-processing (grade, bloom, AO)     ?w=<weather> clear|cloudy|fog|rain|storm
+ *   ?expr=<face>     hold an expression (angry, pain, grin, shout, dead, blink)   ?say=<seconds> talk
+ *   ?walkby=1        walk them in a circle (secondary motion: sway, lean)
  *   ?island=<id>     stand them on a real island beach (with the ocean) instead of the sand plane; ?land=<index>
  */
 import * as THREE from 'three/webgpu';
@@ -23,6 +25,7 @@ import { dress, template, VARIANTS, type Variant } from '@game/land/variants';
 import type { GearSlotName } from '@game/land/gear';
 import { sandGround } from '@game/land/dev/benchGround';
 import { createCrewFigure, type CrewPose } from '@game/land/crew';
+import type { Expression } from '@game/land/face';
 
 export default async function pirate(engine: Engine, params: URLSearchParams) {
   const env = engine.add(new Environment(engine.scene, engine));
@@ -84,7 +87,10 @@ export default async function pirate(engine: Engine, params: URLSearchParams) {
   const gear = params.get('gear') as GearSlotName | null;
   const upper = params.get('upper') as ClipName | null;
   const gait = GAITS[anim];
+  const expr = params.get('expr') as Expression | null, say = Number(params.get('say') ?? 0);
   for (const c of chars) {
+    if (expr) c.face.express(expr, 1e6);
+    if (say) c.face.say(say);
     if (gear) { c.setGear(gear, true); if (gear === 'swordHand') c.setGear('swordHip', false); if (gear === 'pistolHand') c.setGear('pistolHip', false); if (gear === 'shovelHand') c.setGear('shovelBack', false); }
     if (upper) c.setUpper(upper);
     if (gait) c.speed = gait.speed;
@@ -92,14 +98,16 @@ export default async function pirate(engine: Engine, params: URLSearchParams) {
   }
   const spin = params.get('spin') !== '0';
   const yaw = Number(params.get('yaw') ?? 0);
-  const close = params.get('close') === '1';
+  const faceCam = params.get('close') === 'face';
+  const close = params.get('close') === '1' || faceCam;
   const width = total * spacing;
-  engine.camera.fov = close ? 30 : 38;
-  const camDist = close ? 3.2 : Math.max(4.5, width * 1.05);
+  engine.camera.fov = faceCam ? 22 : close ? 30 : 38;
+  const eye = chars[0]?.eyeHeight ?? 1.65;
+  const camDist = faceCam ? 1.05 : close ? 3.2 : Math.max(4.5, width * 1.05);
   placeAt(engine.camera.position, 0, camDist);
-  engine.camera.position.y = Math.max(engine.camera.position.y, origin.y) + (close ? 1.6 : 1.5);
+  engine.camera.position.y = Math.max(engine.camera.position.y, origin.y) + (faceCam ? eye - 0.01 : close ? 1.6 : 1.5);
   const look = placeAt(new THREE.Vector3(), 0, 0);
-  look.y = origin.y + (close ? 1.5 : 1.0);
+  look.y = origin.y + (faceCam ? eye - 0.06 : close ? 1.5 : 1.0);
   engine.camera.lookAt(look);
   engine.camera.updateProjectionMatrix();
   if (islands) { const isl = islands; engine.add({ update: () => isl.update(engine.camera.position) }); }

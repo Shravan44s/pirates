@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Document } from '@gltf-transform/core';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { readGltf, readRig } from './io.mjs';
+import { addFaceRig } from './face.mjs';
 
 const V = THREE.Vector3;
 
@@ -148,7 +149,10 @@ export function readCharacter(srcDir, sex) {
     skin: image(skinMat, 'color'), skinNormal: image(skinMat, 'normal'), skinRough: image(skinMat, 'rough'),
     hair: image(hairMat, 'color'), hairNormal: image(hairMat, 'normal'), eye: image('MI_Eyes', 'color'),
   };
-  return { rig, ibm, body: { ...body, cover }, hair, face, eyes, parts, images };
+  const c = { rig, ibm, body: { ...body, cover }, hair, face, eyes, parts, images };
+  const f = addFaceRig(c, sex);
+  c.landmarks = { eyeL: f.eyeL.toArray(), eyeR: f.eyeR.toArray(), eyeRadius: f.rad, mouthY: f.mouthY, lipZ: f.lipZ, cornerX: f.cornerX };
+  return c;
 }
 
 /** Writes one character into a glTF document. Textures for the body are embedded; outfit textures are shared files. */
@@ -189,7 +193,7 @@ export async function characterDocument(c, sharp, sex) {
   addMesh('face', c.face, mats.hair);
   addMesh('eyes', c.eyes, mats.eyes);
   for (const name of PARTS) addMesh(name, c.parts[name], mats.outfit, { part: name });
-  scene.setExtras({ sex });
+  scene.setExtras({ sex, face: c.landmarks });
   return doc;
 }
 
