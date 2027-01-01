@@ -571,6 +571,6 @@ function minPing(room: Room) {
  *   onChest():       `coop.dug(siteId)` (a toast for the others).
  *   naval.fleet:     keep `enabled` false on guests (`coop.canSpawnWorld()`).
  *   quitToTitle:     `coop.leave()`.
- * GameShell: mount <CoopLobby /> (title screen, as an overlay) and <CoopHud /> (in the HUD while playing) from
- * components/lobby; the "Play with friends" button is <CoopButton /> for the title menu.
+ * GameShell: mount <CoopButton /> in the title menu (it opens <CoopLobby /> itself, in a portal, and opens it by itself
+ * for an invite link /play?room=CODE) and <CoopHud /> in the HUD while playing, both from components/lobby.
  */
