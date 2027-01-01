@@ -115,6 +115,7 @@ export class Game implements Tickable {
     if (this.mode === 'title' || this.busy || hud.get().menu) return;
     if (input.consume('pause')) { this.openMenu('pause'); return; }
     if (input.consume('map')) { this.openMenu('map'); return; }
+    if (input.consume('quests')) { this.pushProgress(); this.openMenu('quests'); return; }
     if (this.mode === 'dead') return;
     const prompt = this.contextPrompt();
     if (prompt && input.consume('board')) prompt.go();
@@ -280,7 +281,7 @@ export class Game implements Tickable {
 
   private later(s: number, fn: () => void) { this.timers.push({ at: this.clock + s, fn }); }
 
-  private openMenu(menu: 'pause' | 'map') {
+  private openMenu(menu: 'pause' | 'map' | 'quests') {
     hud.set({ menu });
     this.w.engine.paused = menu === 'pause';
     document.exitPointerLock?.();
