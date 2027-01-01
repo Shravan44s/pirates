@@ -21,10 +21,14 @@ const MAX = {
   cargo: Math.max(...Object.values(SHIPS).map((s) => s.cargo)),
 };
 
-const TRACK_ICON: Record<UpgradeTrack, string> = { hull: 'ship', sails: 'sailUp', cannons: 'cannon', crew: 'crew', blade: 'cutlass', pistol: 'pistol', vitality: 'heart' };
+const TRACK_ICON: Record<UpgradeTrack, string> = { hull: 'ship', sails: 'sailUp', cannons: 'cannon', crew: 'crew', blade: 'cutlass', pistol: 'pistol', vitality: 'heart',
+  musket: 'pistol', blunderbuss: 'pistol', grenades: 'cannon', cargo: 'ship', figurehead: 'ship', gear: 'crew' };
 const TRACK_EFFECT: Record<UpgradeTrack, string> = {
   hull: '+15% hull per level', sails: '+5% speed, +8% turning', cannons: '−10% reload, +10% damage', crew: '+20% crew: faster reload and repair',
   blade: '+15% sword damage', pistol: '+1 shot and faster reload', vitality: '+20 health per level',
+  musket: 'Long-range shot; then +damage, faster reload', blunderbuss: 'Close-range spread; then +damage, faster reload',
+  grenades: 'Throwable blast; then +damage, more grenades', cargo: '+25% hold per level', figurehead: '+8% crew morale per level',
+  gear: 'Tougher, faster captain',
 };
 
 function StatBar({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
