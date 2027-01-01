@@ -145,7 +145,7 @@ export function MapMenu() {
                 <path d={shoal} fill="#7fb3a8" fillOpacity=".25" stroke="#4f7d78" strokeWidth={5 * k} strokeDasharray={`${8 * k} ${18 * k}`} opacity=".8" />
                 <path d={d} fill={BIOME_TINT[i.biome]} fillOpacity={pick?.id === i.id ? 0.85 : 0.6} stroke="#3b2812" strokeWidth={(pick?.id === i.id ? 16 : 10) * k} />
                 {i.port && <circle cx={i.x} cy={-i.z} r={34 * k} fill="#4fd1a5" stroke="#1a1208" strokeWidth={8 * k} />}
-                <text x={i.x} y={-i.z + i.radius + 110 * k} textAnchor="middle" fontFamily="var(--font-cinzel)" fontWeight="700" fontSize={92 * k} fill="#2b1d0e" letterSpacing={5 * k}>
+                <text x={i.x} y={-i.z + i.radius + 110 * k} textAnchor="middle" fontFamily="var(--font-fell)" fontWeight="700" fontSize={92 * k} fill="#2b1d0e" letterSpacing={5 * k}>
                   {i.name}
                 </text>
               </g>
