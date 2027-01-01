@@ -151,24 +151,25 @@ if (only.includes('guns')) {
     await sleep(100);
     const fired = await state();
     await page.mouse.up({ button: 'right' });
-    // Press fire again while loading: nothing may come out.
+    // Press fire again while loading: nothing may come out. Stop clicking the moment it is loaded.
     const stages = new Set();
-    let blocked = true;
+    let blocked = true, clicks = 0;
     const t0 = Date.now();
     let loadedAt = null;
-    while (Date.now() - t0 < 6000) {
-      await page.mouse.down({ button: 'left' }); await sleep(20); await page.mouse.up({ button: 'left' });
+    while (Date.now() - t0 < 7000) {
       const x = await state();
-      if (x.stage) stages.add(x.stage);
-      if (x.tally.shots !== fired.tally.shots && !x.loaded) blocked = false;
-      if (x.loaded && loadedAt === null) { loadedAt = Date.now() - t0; break; }
-      await sleep(120);
+      if (x.loaded) { loadedAt = Date.now() - t0; break; }
+      if (x.stage) {
+        stages.add(x.stage);
+        await page.mouse.down({ button: 'left' }); await sleep(20); await page.mouse.up({ button: 'left' });
+        clicks++;
+        if ((await state()).tally.shots !== fired.tally.shots) blocked = false;
+      }
+      await sleep(100);
     }
     s = await state();
     check(`${gun}: aim, fire, then the loading cycle blocks firing until done`, aimed && fired.tally.shots === shots0 + 1 && !fired.loaded && blocked && loadedAt !== null && stages.size >= 3,
-      { weapon: fired.weapon, aimed, loadedAfterShot: fired.loaded, stages: [...stages], reloadSeconds: loadedAt && +(loadedAt / 1000).toFixed(2), blockedWhileLoading: blocked });
-    // The click that ended the loop may have fired the fresh load: wait for it to load again before the next gun.
-    await sleep(4000);
+      { weapon: fired.weapon, aimed, loadedAfterShot: fired.loaded, stages: [...stages], reloadSeconds: loadedAt && +(loadedAt / 1000).toFixed(2), clicksWhileLoading: clicks, blockedWhileLoading: blocked });
   }
   check('no page errors (guns)', errors.length === 0, { errors: errors.slice(0, 3) });
   await page.context().close();
