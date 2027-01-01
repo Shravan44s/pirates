@@ -101,6 +101,19 @@ export function dress(variant: Variant, seed: number | string, look = createLook
       set(look.tints[3], [0x8a3a2a, 0x3a5a7a, 0x6a6a3a]);
     }
   }
+  // Faces and wear: drawn last so the outfits and colours above stay the same for a given seed.
+  const male = outfit.sex === 'male';
+  const FACE: Record<Variant, [number[], number, number]> = {
+    // [beard choices, scar chance, grime]
+    captain: [[0.45], 1, 0.35], captainF: [[0], 0, 0.3], crew: [[0, 0.3, 0.3, 0.6, 0.8, 1], 0.2, 0.65], crewF: [[0], 0.1, 0.55],
+    marine: [[0, 0, 0.25], 0.1, 0.15], officer: [[0, 0.2], 0, 0.05], rival: [[0.3, 0.6, 1, 1], 0.4, 0.6], rivalF: [[0], 0.3, 0.5],
+    townsman: [[0, 0.3, 0.6, 1], 0, 0.3], townswoman: [[0], 0, 0.25],
+  };
+  const [beards, scarChance, grime] = FACE[variant];
+  look.beard = male ? rng.pick(beards) : 0;
+  look.scar = rng.chance(scarChance) ? (rng.chance(0.5) ? 1 : -1) : 0;
+  look.grime = THREE.MathUtils.clamp(grime + rng.range(-0.1, 0.1), 0, 1);
+  look.brows = male ? rng.range(0.45, 0.95) : rng.range(0.2, 0.5);
   look.gearMask = (1 << GearSlot.always) | (outfit.gear.sword ? 1 << GearSlot.swordHip : 0) | (outfit.gear.pistol ? 1 << GearSlot.pistolHip : 0) | (outfit.gear.shovel ? 1 << GearSlot.shovelBack : 0);
   return { outfit, look };
 }
@@ -145,9 +158,10 @@ const SKINNED = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'];
 
 /**
  * Gives a piece the full attribute set of the merged character mesh (WebGPU allows 8 vertex buffers, so the small
- * per-vertex tags share one): `tags` = (part, cloth dye slot, gear slot, 0); gear keeps its `color` and `pbr`.
+ * per-vertex tags share one): `tags` = (part, cloth dye slot, gear slot, swing); gear keeps its `color` and `pbr`.
+ * `swing` (0..1) is how freely the vertex follows the character's secondary-motion sway.
  */
-function tag(g: THREE.BufferGeometry, part: number) {
+function tag(g: THREE.BufferGeometry, part: number, swing?: (i: number) => number) {
   const n = g.getAttribute('position').count;
   const fill = (name: string, size: number, v: number) => {
     if (!g.getAttribute(name)) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size).fill(v), size));
@@ -160,6 +174,7 @@ function tag(g: THREE.BufferGeometry, part: number) {
     meta[i * 4] = part;
     meta[i * 4 + 1] = slot ? slot.getX(i) : 0;
     meta[i * 4 + 2] = gslot ? gslot.getX(i) : 0;
+    meta[i * 4 + 3] = swing ? swing(i) : 0;
   }
   g.deleteAttribute('slot');
   g.deleteAttribute('gslot');
@@ -207,7 +222,7 @@ function buildTemplate(assets: CharacterAssets, outfit: Outfit, key: string): Te
   const clothes = parts.length ? mergeGeometries(parts) : null;
 
   const faceGeo = plain(body.meshes.face.geometry, SKINNED);
-  const hairGeo = outfit.hair ? mergeGeometries([plain(body.meshes.hair.geometry, SKINNED), faceGeo]) : faceGeo;
+  const hairGeo = outfit.hair ? plain(body.meshes.hair.geometry, SKINNED) : null;
   const eyesGeo = plain(body.meshes.eyes.geometry, SKINNED);
 
   const arms = new Set(['upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r'].map((n) => index[n]));
@@ -223,7 +238,8 @@ function buildTemplate(assets: CharacterAssets, outfit: Outfit, key: string): Te
   const newBones = bones.map((b) => armature.getObjectByName(b.name) as THREE.Bone);
   const sk = new THREE.Skeleton(newBones, skeleton.boneInverses.map((m) => m.clone()));
   // Everything in one skinned mesh with one material: a character is one draw and one shadow draw.
-  const pieces = [tag(bodyGeo, PART.skin), tag(hairGeo, PART.hair), tag(eyesGeo, PART.eyes), ...(clothes ? [tag(clothes, PART.cloth)] : []), tag(gearGeo, PART.gear)];
+  const pieces = [tag(bodyGeo, PART.skin), ...(hairGeo ? [tag(hairGeo, PART.hair, hairSwing(hairGeo))] : []), tag(faceGeo, PART.brows), tag(eyesGeo, PART.eyes), ...(clothes ? [tag(clothes, PART.cloth)] : []),
+    tag(gearGeo, PART.gear, gearSwing(gearGeo, rig))];
   const mesh = new THREE.SkinnedMesh(mergeGeometries(pieces), body.material);
   mesh.name = 'character';
   mesh.castShadow = mesh.receiveShadow = true;
@@ -231,6 +247,28 @@ function buildTemplate(assets: CharacterAssets, outfit: Outfit, key: string): Te
   root.add(mesh);
   const eyeHeight = (fit.eyeL.y + fit.eyeR.y) / 2 || 1.65;
   return { key, outfit, body, root, rig, eyeHeight };
+}
+
+/** Hair swings more towards its ends (the lower it hangs below the crown). */
+function hairSwing(g: THREE.BufferGeometry) {
+  const pos = g.getAttribute('position');
+  let top = -Infinity;
+  for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i));
+  return (i: number) => Math.pow(THREE.MathUtils.clamp((top - 0.06 - pos.getY(i)) / 0.22, 0, 1), 1.5) * 0.7;
+}
+
+/**
+ * Gear below the belt that is not held rigidly by the hands, the spine or the head (coat skirts, sash tails, the
+ * scabbard and holster) swings more the lower it hangs.
+ */
+function gearSwing(g: THREE.BufferGeometry, rig: RigInfo) {
+  const pos = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
+  const beltY = rig.rest[rig.index.spine_01].elements[13] - 0.065;
+  const fixed = new Set(['hand_l', 'hand_r', 'spine_03', 'Head'].map((n) => rig.index[n]));
+  return (i: number) => {
+    if (sw.getX(i) > 0.999 && fixed.has(si.getX(i))) return 0;
+    return Math.pow(THREE.MathUtils.clamp((beltY - pos.getY(i)) / (beltY - 0.45), 0, 1), 1.4);
+  };
 }
 
 /** A copy of the Armature node and its bones (no meshes). */

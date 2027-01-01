@@ -40,11 +40,19 @@ const SUN_KEYS: [number, number, number, number, number][] = [
   [-3, 1, 0.3, 0.06, 0], [0, 1, 0.36, 0.1, 0.9], [2, 1, 0.46, 0.18, 1.9], [5, 1, 0.56, 0.28, 2.9], [10, 1, 0.7, 0.45, 3.8],
   [20, 1, 0.83, 0.64, 4.6], [40, 1, 0.92, 0.82, 5.1], [90, 1, 0.96, 0.9, 5.4],
 ];
-/** Sky light (ambient) by sun elevation: linear colour times strength. */
+/**
+ * Sky light (ambient) by sun elevation: linear colour times strength. Low suns keep a strong, slightly warm sky fill:
+ * the eye (and a film camera) opens up the shade at golden hour, so a beach in the shadow of a hill reads as warm and
+ * rich, not charcoal.
+ */
 const AMB_KEYS: [number, number, number, number][] = [
-  [-18, 0.012, 0.018, 0.038], [-8, 0.02, 0.028, 0.06], [-3, 0.07, 0.07, 0.13], [0, 0.2, 0.17, 0.24], [4, 0.33, 0.33, 0.42],
-  [12, 0.42, 0.5, 0.68], [30, 0.48, 0.6, 0.82], [90, 0.5, 0.64, 0.88],
+  [-18, 0.014, 0.02, 0.042], [-8, 0.024, 0.032, 0.066], [-3, 0.09, 0.085, 0.14], [0, 0.26, 0.21, 0.26], [4, 0.42, 0.38, 0.44],
+  [12, 0.5, 0.52, 0.64], [30, 0.52, 0.6, 0.78], [90, 0.52, 0.63, 0.84],
 ];
+/** How much brighter the light from the environment map is by sun elevation (the PMREM sky alone reads dim at low sun). */
+const ENV_KEYS: [number, number][] = [[-18, 1.3], [-4, 1.5], [2, 2.7], [8, 2.6], [20, 1.9], [45, 1.4], [90, 1.3]];
+/** Tone-mapping exposure by sun elevation: golden hour is opened up a little, like a camera would. */
+const EXPO_KEYS: [number, number][] = [[-6, 1], [0, 1.18], [6, 1.24], [15, 1.14], [35, 1.03], [90, 1]];
 
 const interp = <T extends number[]>(keys: T[], x: number, out: number[]) => {
   let i = 0;
@@ -313,20 +321,25 @@ export class Environment implements EnvironmentAPI, Tickable {
     s.mesh.cloudSpeed.value = 0.00002 + this.windSpeed * 0.000004;
     s.mesh.mieCoefficient.value = lerp(0.004, 0.02, ov);
 
-    // hemisphere fill: sky colour above, dark sea below; lightning floods it
+    // hemisphere fill: sky colour above, a warm sand / sea bounce below; lightning floods it
     this.hemi.color.copy(amb).multiplyScalar(1 / Math.max(0.05, Math.max(amb.r, amb.g, amb.b)));
-    this.hemi.groundColor.setRGB(0.05, 0.09, 0.1);
+    // at a low sun the light in the shade is warmed by the sunlit sand, rock and sky around it
+    const warmth = smoothstepN(25, 4, sunElev) * sunOn * (1 - w.overcast);
+    this.hemi.color.lerp(_grey.setRGB(1, 0.78, 0.58), warmth * 0.55);
+    const bounce = this.daylight * (1 - w.storm * 0.6);
+    this.hemi.groundColor.setRGB(lerp(0.06, 0.32, bounce), lerp(0.08, 0.22, bounce), lerp(0.1, 0.14, bounce));
     const flash = this.lightning.update(dt, w.storm, host?.camera ?? null, this.onLightning);
     U.lightning.value = flash;
     const envOn = !!this.envTarget;
-    const hemiBase = (envOn ? 0.25 : 1.2) * Math.max(amb.r, amb.g, amb.b);
+    const hemiBase = (envOn ? 0.55 + warmth * 0.5 : 1.4) * Math.max(amb.r, amb.g, amb.b);
     this.hemi.intensity = hemiBase + flash * 4;
-    this.scene.environmentIntensity = lerp(1, 0.8, w.storm);
+    this.scene.environmentIntensity = interp(ENV_KEYS, sunElev, this.tmp)[0] * lerp(1, 0.85, w.storm);
 
     this.rain.setAmount(w.rain);
 
     // exposure: nights brighter so they stay readable (clouded nights more so), storms a touch brighter too
-    this.exposure = lerp(1, 2.1, night) * lerp(1, 1.25, w.storm * this.daylight) * lerp(1, 1.6, w.overcast * night);
+    const golden = interp(EXPO_KEYS, sunElev, this.tmp)[0];
+    this.exposure = golden * lerp(1, 2.1, night) * lerp(1, 1.25, w.storm * this.daylight) * lerp(1, 1.6, w.overcast * night);
     if (host) host.renderer.toneMappingExposure = this.exposure;
 
     // the light and the dome follow the camera
