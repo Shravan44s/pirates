@@ -337,7 +337,7 @@ export class Land implements Tickable {
         const bright = Math.min(1, age / 0.08) * (0.75 + 0.25 * Math.sin(now * 40));
         // Bigger for whoever threatens the captain.
         const mine = n.target === p;
-        m.glint(_v, GLINT[k], bright, (k === 'heavy' ? 0.9 : 0.6) * (mine ? 1.25 : 0.8) * Math.max(1, d / 14));
+        m.glint(_v, GLINT[k], bright, (k === 'heavy' ? 0.55 : 0.38) * (mine ? 1.2 : 0.8) * Math.max(1, d / 10));
       }
     }
     const f = p?.focus;

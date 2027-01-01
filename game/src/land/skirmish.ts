@@ -109,7 +109,7 @@ export class Skirmish {
     for (const n of this.fighters) if (n.gun && rng.chance(0.35)) n.gun.loaded = false;
     if (o.cover ?? true) this.buildCover(center, axis, along, half, rng);
     // Smoke of the fighting so far hangs over the field.
-    for (let i = 0; i < 4; i++) h.vfx.emit('cannonSmoke', _v.copy(center).addScaledVector(axis, rng.range(-half, half)).addScaledVector(along, rng.range(-6, 6)).setY(h.ground(_v.x, _v.z) + 0.5), { scale: 0.45, count: 6 });
+    for (const side of [-1, 1]) h.vfx.emit('cannonSmoke', _v.copy(center).addScaledVector(axis, side * (half + 2)).addScaledVector(along, rng.range(-4, 4)).setY(h.ground(_v.x, _v.z) + 0.5), { scale: 0.3, count: 4 });
     const want = Math.max(0, Math.min(4, o.crew ?? 3));
     if (hero && want > h.crewCount()) h.spawnCrew(want - h.crewCount());
   }
@@ -191,7 +191,7 @@ export class Skirmish {
     if (this.smokeT > 0) return;
     this.smokeT = 6;
     const r = this.remaining;
-    if (r.navy && r.rival) this.h.vfx.emit('cannonSmoke', _v.copy(this.center).setY(this.h.ground(this.center.x, this.center.z) + 0.6), { scale: 0.35, count: 4 });
+    if (r.navy && r.rival) this.h.vfx.emit('cannonSmoke', _v.copy(this.center).setY(this.h.ground(this.center.x, this.center.z) + 0.6), { scale: 0.22, count: 3 });
   }
 
   /** Takes away the cover and the fires (the fighters are removed with land.clearEnemies()). */

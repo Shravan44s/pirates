@@ -87,7 +87,7 @@ export class CombatMarks {
     const ax = abs(d.x), ay = abs(d.y);
     const star = exp(ax.mul(-22)).mul(exp(ay.mul(-2.5))).add(exp(ay.mul(-22)).mul(exp(ax.mul(-2.5)))).add(exp(length(d).mul(-7)).mul(1.5));
     const gl = clamp(star, 0, 1).mul(val);
-    const glint = vec4(col.mul(gl).mul(6), gl);
+    const glint = vec4(col.mul(gl).mul(3.2), gl);
     // Chevron: a downward-pointing arrowhead.
     const cy = p.y, cx = abs(p.x.sub(0.5));
     const inside = cy.greaterThan(0.18).and(cx.lessThan(cy.sub(0.18).mul(0.62))).and(cx.greaterThan(cy.sub(0.62).mul(0.62)));
