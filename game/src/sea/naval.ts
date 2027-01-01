@@ -96,6 +96,8 @@ export class Naval implements Tickable {
   regen = true;
   /** Optional screen effects (the post-processing pipeline). */
   post: { flash(color: THREE.Color | number, amount: number): void } | null = null;
+  /** Map marker kind for the player's ship: the game sets 'ship' while the captain is ashore. */
+  playerMarker: 'player' | 'ship' = 'player';
   /** The enemy the player's guns are laid on (nearest hostile ship or fort in range, kept while it stays valid). */
   lock: Foe | null = null;
 
@@ -740,7 +742,7 @@ export class Naval implements Tickable {
     });
     const keep = hud.get().markers.filter((m) => !m.id.startsWith(MARKER));
     const mine: MapMarker[] = this.ships.filter((s) => !s.sunk).map((s) => ({
-      id: `${MARKER}${s.id}`, kind: s === p ? 'player' : s.faction === 'merchant' ? 'merchant' : s.faction === 'player' ? 'ship' : 'enemyShip',
+      id: `${MARKER}${s.id}`, kind: s === p ? this.playerMarker : s.faction === 'merchant' ? 'merchant' : s.faction === 'player' ? 'ship' : 'enemyShip',
       x: s.position.x, z: s.position.z, heading: s.heading, label: s === p ? p.name : s.faction === 'player' ? s.name : SHIPS[s.cls].name,
     }));
     hud.set({
