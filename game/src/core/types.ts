@@ -37,6 +37,22 @@ export interface Tickable {
 
 export type Weather = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm';
 
+/** TSL uniforms the Environment keeps up to date, for any material that wants to match the sky (read only). */
+export interface EnvUniforms {
+  /** Towards the sun by day, the moon by night. */
+  sunDir: THREE.UniformNode<'vec3'>;
+  /** Linear colour times intensity of that light. */
+  sunColor: THREE.UniformNode<'color'>;
+  fogColor: THREE.UniformNode<'color'>;
+  /** 0 dry .. 1 soaked. */
+  wetness: THREE.UniformNode<'float'>;
+  /** Unit vector the wind blows towards (x, z). */
+  windDir: THREE.UniformNode<'vec2'>;
+  windSpeed: THREE.UniformNode<'float'>;
+  /** Game seconds. */
+  time: THREE.UniformNode<'float'>;
+}
+
 /** Sky, sun, time of day, weather and wind. Owned by render/environment.ts. */
 export interface EnvironmentAPI {
   /** 0..24 hours. 6 is sunrise, 18 sunset. */
@@ -57,6 +73,10 @@ export interface EnvironmentAPI {
   /** 0 calm .. 1 full storm; drives wave height, rain, lightning. */
   readonly storminess: number;
   readonly sun: THREE.DirectionalLight;
+  /** Shared TSL uniforms (sun, fog, wetness, wind, time) for custom materials. */
+  readonly uniforms?: EnvUniforms;
+  /** Called when lightning strikes; `distance` (m) lets the caller delay the thunder. */
+  onLightning?: (distance: number) => void;
 }
 
 export interface OceanSample {
@@ -75,6 +95,12 @@ export interface OceanAPI {
   addWake(x: number, z: number, dirX: number, dirZ: number, speed: number, width: number): void;
   /** A ring of foam and a splash disturbance (cannonball, fall into water). */
   addImpact?(x: number, z: number, strength: number): void;
+  /**
+   * Shallow water and shore foam from a seabed height map covering the square [minX, minX + size] x [minZ, minZ + size].
+   * `texture.r` is the ground height in metres (negative under water); pass `heightScale`/`heightOffset` for 8-bit maps
+   * (height = r * heightScale + heightOffset).
+   */
+  setSeabed?(texture: THREE.Texture, minX: number, minZ: number, size: number, heightScale?: number, heightOffset?: number): void;
 }
 
 export type VfxKind =

@@ -13,14 +13,21 @@ import { Vfx } from '@game/render/vfx';
 import { Islands } from '@game/world/islands';
 import { Naval } from '@game/sea/naval';
 import type { Ship } from '@game/sea/ship';
+import { Ocean } from '@game/render/ocean';
+import { Post } from '@game/render/post';
 import { TestOcean } from '@game/sea/testOcean';
 
 export default async function naval(engine: Engine, params: URLSearchParams) {
-  const env = engine.add(new Environment(engine.scene));
+  const env = engine.add(new Environment(engine.scene, engine));
   env.setTimeOfDay(Number(params.get('hour') ?? 16.3));
   if (params.get('wind')) env.windSpeed = Number(params.get('wind'));
-  const ocean = engine.add(new TestOcean(engine.scene, 3000, Number(params.get('waves') ?? 0.7)));
-  const vfx = new Vfx();
+  // ?testsea=1 uses the ships agent's simple wave sea instead of the real ocean.
+  const ocean = params.get('testsea')
+    ? engine.add(new TestOcean(engine.scene, 3000, Number(params.get('waves') ?? 0.7)))
+    : engine.add(new Ocean(engine.scene, engine));
+  const vfx = engine.add(new Vfx(engine.scene, engine.camera, engine.quality));
+  vfx.ocean = ocean;
+  if (params.get('post') !== '0') engine.add(new Post(engine));
   const audio = engine.add(new Audio(engine.camera, { tier: engine.quality.tier }));
   const islands = new Islands();
   const navy = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands }));

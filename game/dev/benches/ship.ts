@@ -14,7 +14,7 @@ import { updateShipLighting } from '@game/sea/materials';
 import { TestOcean } from '@game/sea/testOcean';
 
 export default async function ship(engine: Engine, params: URLSearchParams) {
-  const env = engine.add(new Environment(engine.scene));
+  const env = engine.add(new Environment(engine.scene, engine));
   env.setTimeOfDay(Number(params.get('hour') ?? 17.4));
   const ocean = engine.add(new TestOcean(engine.scene, 2000, params.get('calm') ? 0 : 0.8));
   const faction = (params.get('faction') ?? 'player') as Faction;
