@@ -110,8 +110,8 @@ const KB_ROWS: { k: string; w?: number }[][] = [
 /** The left half of a keyboard and a mouse, with this chapter's keys lit. */
 function KeyboardArt({ lit }: { lit: Set<string> }) {
   return (
-    <div className="flex items-end justify-center gap-5 sm:gap-8">
-      <div className="flex flex-col gap-[5px]" style={{ ['--u' as string]: 'clamp(26px, 7.2vw, 44px)' }}>
+    <div className="flex items-end justify-center gap-3 sm:gap-8">
+      <div className="flex flex-col gap-[5px]" style={{ ['--u' as string]: 'clamp(22px, 5.8vw, 44px)' }}>
         {KB_ROWS.map((row, r) => (
           <div key={r} className="flex gap-[5px]">
             {row.map((c, i) =>
@@ -128,7 +128,7 @@ function KeyboardArt({ lit }: { lit: Set<string> }) {
           </div>
         ))}
       </div>
-      <svg viewBox="0 0 60 92" className="w-[clamp(44px,11vw,70px)] shrink-0" aria-label="Mouse">
+      <svg viewBox="0 0 60 92" className="w-[clamp(36px,10vw,70px)] shrink-0" aria-label="Mouse">
         <rect x="3" y="3" width="54" height="86" rx="27" fill="rgba(255,255,255,.05)" stroke="rgba(243,234,216,.35)" strokeWidth="2" />
         <path d="M30 3 V 40 M3 40 H 57" stroke="rgba(243,234,216,.35)" strokeWidth="2" />
         <path d="M30 4 V 39 H 4 V 30 A 26 26 0 0 1 30 4 Z" fill={lit.has('LMB') ? '#e8b64c' : 'transparent'} />
@@ -237,7 +237,7 @@ export function ControlsGuide() {
       </div>
       <div className="space-y-20 sm:space-y-28">
         {CHAPTERS.map((c, i) => (
-          <section key={c.id} id={c.id} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+          <section key={c.id} id={c.id} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14 [&>*]:min-w-0">
             <div className={i % 2 ? 'lg:order-2' : ''}>
               <p className="engraved-label text-[13px] text-gold-bright"><span className="num mr-3 text-parchment/45">0{i + 1}</span>{device === 'touch' ? 'Touch' : device === 'gamepad' ? 'Gamepad' : 'Keyboard and mouse'}</p>
               <h2 className="headline mt-3 text-[clamp(2.4rem,6vw,4.2rem)] text-parchment">{c.title}</h2>
@@ -254,7 +254,7 @@ export function ControlsGuide() {
                 ))}
               </ul>
             </div>
-            <div className="rounded-xl bg-white/[0.03] p-6 ring-1 ring-white/[0.07] sm:p-10">
+            <div className="rounded-xl bg-white/[0.03] p-4 ring-1 ring-white/[0.07] sm:p-10">
               <AnimatePresence mode="wait">
                 <motion.div key={device} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
                   <Illustration chapter={c} device={device} />
