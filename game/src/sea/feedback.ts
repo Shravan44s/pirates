@@ -132,7 +132,7 @@ export class HitFeedback {
       const top = ship.model.kit.top;
       t.sprite.position.set(ship.model.root.position.x, ship.model.root.position.y + top + 4, ship.model.root.position.z);
       const d = t.sprite.position.distanceTo(cam);
-      const sc = clamp(d * 0.09, 8, 60);
+      const sc = clamp(d * 0.14, 10, 90);
       t.sprite.scale.set(sc, sc * 0.1875, 1);
     }
     for (const n of this.nums) {

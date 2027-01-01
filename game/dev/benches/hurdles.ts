@@ -1,7 +1,7 @@
 /**
  * Hurdles at sea: the player's sloop runs in towards Gull's Rest from the north. Shoals fringe the island (the lookout
  * calls them), a fort battery guards the north shore, and a rival captain comes hunting from the east.
- * Same controls as the naval bench.   ?boss=0  ?fort=0  plus the seaWorld options
+ * Same controls as the naval bench.   ?boss=0  ?fort=0  ?approach=reef (run in over the widest shoals)  plus the seaWorld options
  */
 import * as THREE from 'three/webgpu';
 import type { Engine } from '@game/core/engine';
@@ -19,8 +19,25 @@ export default async function hurdles(engine: Engine, params: URLSearchParams) {
     const x = isl.center.x, z = isl.center.z + r;
     if (islands.groundHeight(x, z) < 2.5) { shore = new THREE.Vector3(x, 0, z - 14); break; }
   }
-  const start = new THREE.Vector3(shore.x + 60, 0, shore.z + 480);
-  const player = naval.spawnPlayer('sloop', start, Math.PI);
+  let start = new THREE.Vector3(shore.x + 60, 0, shore.z + 480);
+  let heading = Math.PI;
+  if (params.get('approach') === 'reef') {
+    // Run in where the shoals are widest: the bearing with the longest stretch of water under 6 m.
+    let best = -1;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      let band = 0;
+      for (let r = 100; r < 900; r += 10) {
+        const d = islands.depthAt(isl.center.x + Math.sin(a) * r, isl.center.z + Math.cos(a) * r);
+        if (d > 0 && d < 6) band += 10;
+        if (d > 25) {
+          if (band > best) { best = band; start = new THREE.Vector3(isl.center.x + Math.sin(a) * (r + 380), 0, isl.center.z + Math.cos(a) * (r + 380)); heading = a + Math.PI; }
+          break;
+        }
+      }
+    }
+  }
+  const player = naval.spawnPlayer('sloop', start, heading);
   player.sailLevel = 2;
   const fort = params.get('fort') === '0' ? null : naval.spawnFort(shore, 5, 2);
   if (fort) fort.name = 'Gull Point battery';
@@ -39,7 +56,7 @@ export default async function hurdles(engine: Engine, params: URLSearchParams) {
   naval.onPlayerSunk = () => log.push(`player sunk at ${at()}s`);
 
   return {
-    ...w, player, fort, boss, shore, log,
+    ...w, player, fort, boss, shore, log, enemies: boss ? [boss] : [],
     status() {
       const p = naval.player;
       return {
