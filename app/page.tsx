@@ -4,6 +4,7 @@ import { Nav } from '@/components/site/Nav';
 import { Footer } from '@/components/site/Footer';
 import { Panel, Rise } from '@/components/site/Panel';
 import { Characters } from '@/components/site/Characters';
+import { PlayTogether, Progression } from '@/components/site/Progression';
 import { HowToPlay, MapCard, ShipPicker } from '@/components/site/Sections';
 import { CineMedia, Grade } from '@/components/site/CineMedia';
 import { ReachMap } from '@/components/site/ReachMap';
@@ -107,6 +108,8 @@ export default function Home() {
         aside={<ShipPicker />}
       />
 
+      <Progression />
+
       <Characters />
 
       {/* the Reach */}
@@ -132,6 +135,8 @@ export default function Home() {
           <Rise delay={0.12}><ReachMap /></Rise>
         </div>
       </section>
+
+      <PlayTogether />
 
       {/* closing call */}
       <section className="relative flex min-h-[80svh] items-center overflow-hidden">
