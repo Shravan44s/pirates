@@ -11,7 +11,7 @@
  *   land.hunt.start({ site, island, title: 'The Gull's Rest hoard' });   // or land.dig.begin(site) for a marked spot
  */
 import * as THREE from 'three/webgpu';
-import type { AudioAPI, EnvironmentAPI, IslandsAPI, OceanAPI, Tickable, VfxAPI } from '../core/types';
+import type { AudioAPI, EnvironmentAPI, IslandInfo, IslandsAPI, OceanAPI, Tickable, VfxAPI } from '../core/types';
 import type { Engine } from '../core/engine';
 import { hud } from '../ui-bridge/store';
 import { loadCharacterAssets, type CharacterAssets } from './assets';
@@ -25,10 +25,12 @@ import { CombatMarks, SIDE_COLOR } from './marks';
 import { Player, type PlayerUpgrades } from './player';
 import { Skirmish, type SkirmishOptions } from './skirmish';
 import { Squad } from './squad';
+import { Traps, type Hazard } from './traps';
 import { dress, template, type Variant } from './variants';
 
 export type { SkirmishOptions } from './skirmish';
 export type { HuntOptions } from './hunt';
+export type { Hazard, TrapKind } from './traps';
 
 export interface LandOptions {
   engine: Engine;
@@ -60,6 +62,8 @@ export class Land implements Tickable {
   onEnemyKilled: ((kind: NpcKind) => void) | null = null;
   onChestOpened: ((siteId: string) => void) | null = null;
   onCarryChanged: ((carrying: boolean) => void) | null = null;
+  /** A trap went off on the captain (pit, rolling barrel, bridge): the game flow shows hud.hazard. */
+  onHazard: ((h: Hazard) => void) | null = null;
   /** The battles started with startSkirmish() that are still on. */
   readonly skirmishes: Skirmish[] = [];
 
@@ -68,6 +72,7 @@ export class Land implements Tickable {
   private squad!: Squad;
   private marks!: CombatMarks;
   private props!: GunProps;
+  private traps!: Traps;
   private readonly ground: GroundFn;
   private readonly water: (x: number, z: number) => number;
   private cameraActive = true;
@@ -105,7 +110,22 @@ export class Land implements Tickable {
     this.hunt = new Hunt({ engine, vfx, audio, ground: this.ground, dig: this.dig, player: () => this.player });
     this.dig.onChestOpened = (id) => { this.hunt.chestOpened(id); this.onChestOpened?.(id); };
     this.dig.onCarryChanged = (on) => this.onCarryChanged?.(on);
+    this.traps = new Traps({
+      scene: engine.scene, physics: engine.physics, vfx, audio, combat: this.combat, ground: this.ground, water: this.water, material: assets.prop,
+      player: () => this.player, onHazard: (h) => this.onHazard?.(h),
+    });
   }
+
+  /**
+   * Hurdles on the island: `n` traps (pit, rolling barrel, rope bridge over a gully where the island has one), seeded,
+   * away from landings, camps and dig sites. Returns their kinds and places. Cleared when the captain leaves.
+   */
+  placeTraps(island: IslandInfo, seed: number | string, n: number) {
+    this.need();
+    return this.traps.place(island, seed, n);
+  }
+
+  clearTraps() { this.traps?.clear(); }
 
   private need() {
     if (!this.assets) throw new Error('Land: call load() first');
@@ -154,6 +174,7 @@ export class Land implements Tickable {
     if (!p) return;
     this.hunt?.stop();
     this.dig?.cancel();
+    this.traps?.clear();
     this.squad.clear(true);
     this.endSkirmishes();
     this.combat.remove(p);
@@ -246,6 +267,7 @@ export class Land implements Tickable {
     this.hunt.fixed(dt);
     this.dig.fixed(dt);
     for (const s of this.skirmishes) s.fixed(dt);
+    this.traps.fixed(dt);
   }
 
   update(dt: number, alpha: number) {
@@ -260,6 +282,7 @@ export class Land implements Tickable {
     this.dig.update(dt, e.elapsed);
     this.drawNpcGuns();
     this.props.end();
+    this.traps.update();
     this.drawMarks(realDt);
     this.hudPrompt(this.dig.prompt ?? this.hunt.prompt);
     const b = this.squad.boss();
@@ -373,6 +396,7 @@ export class Land implements Tickable {
     this.endSkirmishes();
     this.dig?.dispose();
     this.marks?.dispose();
+    this.traps?.dispose();
     this.props?.dispose();
     this.combat?.dispose();
     this.o.engine.canvas.removeEventListener('pointerdown', this.onPointer);

@@ -285,7 +285,12 @@ export class Player implements Fighter {
       const sv = this.slide ? Math.min(1.6, sd * 8) / sd : 0;
       this.vel.x = damp(this.vel.x, sx * sv, 12, dt);
       this.vel.z = damp(this.vel.z, sz * sv, 12, dt);
-      if ((this.state === 'stagger' || this.state === 'busy') && !c.isPlaying()) this.state = 'free';
+      if (this.fallT >= 0) {
+        // Down in the pit, then up and out.
+        this.fallT += dt;
+        if (this.fallT > 1.1 && !c.isPlaying('getUp')) { c.play('getUp', { speed: 1.3, fade: 0.15 }); this.sinkTo = 0; }
+        if (this.fallT > 1.3 && !c.isPlaying()) { this.fallT = -1; this.state = 'free'; }
+      } else if ((this.state === 'stagger' || this.state === 'busy') && !c.isPlaying()) this.state = 'free';
     } else {
       // Recoveries after a swing give way as soon as the player moves.
       const rec = c.action?.clip;
@@ -636,6 +641,33 @@ export class Player implements Fighter {
     this.char.play('knockback', { speed: 1.3, fade: 0.06 });
   }
 
+  /**
+   * A trap caught the captain: down he goes (sinking `depth` metres into a pit), loses `damage` health, then climbs out
+   * on his own a moment later. Returns false if he was rolling clear (dodging is the way out of a trap too).
+   */
+  fall(damage: number, depth = 0) {
+    if (this.state === 'dead' || this.locked) return false;
+    if (this.state === 'roll' && this.rollT < 0.55) return false;
+    this.hp = Math.max(1, this.hp - damage);
+    this.hurtAt = this.time;
+    this.look.flash = 1;
+    this.gun?.cancel();
+    this.blocking = false;
+    this.camera.aiming = false;
+    this.state = 'busy';
+    this.fallT = 0;
+    this.sinkTo = depth;
+    this.char.cancelFlinch();
+    this.char.setUpper(null);
+    this.char.play('death', { speed: 2.4, fade: 0.08, hold: true });
+    this.engine.input.rumble(0.7, 200);
+    this.combat.s.vfx.shake?.(0.45);
+    return true;
+  }
+  private fallT = -1;
+  private sinkTo = 0;
+  private sink = 0;
+
   private get look() { return this.char.look; }
 
   /** Brings the player back (respawn at a landing). */
@@ -653,6 +685,8 @@ export class Player implements Fighter {
   update(dt: number, alpha: number) {
     const c = this.char;
     c.root.position.lerpVectors(this.prev, this.pos, alpha);
+    this.sink = damp(this.sink, this.sinkTo, this.sinkTo > this.sink ? 9 : 3, dt);
+    c.root.position.y -= this.sink;
     c.root.rotation.y = dampAngle(c.root.rotation.y, this.yaw, 20, dt);
     const h = Math.hypot(this.pos.x - this.prev.x, this.pos.z - this.prev.z) / (1 / 60);
     c.speed = this.state === 'attack' || this.state === 'roll' ? 0 : h;
