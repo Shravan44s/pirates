@@ -100,11 +100,26 @@ export class Naval implements Tickable {
     return s;
   }
 
-  spawn(cls: ShipClass, faction: Exclude<Faction, 'player'>, pos: THREE.Vector3, heading: number, level = 1) {
+  /** `opts.ai: false` leaves the ship without a captain (co-op: a guest's copy of a ship the host sails). */
+  spawn(cls: ShipClass, faction: Exclude<Faction, 'player'>, pos: THREE.Vector3, heading: number, level = 1, opts: { ai?: boolean } = {}) {
     const s = new Ship(cls, faction, pos, heading, this.ctx, {}, clamp(level, 1, 5));
     this.ships.push(s);
-    this.ais.set(s, new ShipAI(s, pos.clone(), this.ctx, this.gunnery));
+    if (opts.ai !== false) this.ais.set(s, new ShipAI(s, pos.clone(), this.ctx, this.gunnery));
     return s;
+  }
+
+  // Co-op hook (game/src/net): other captains' ships, which enemy captains hunt too (each picks the nearest).
+  readonly allies: Ship[] = [];
+
+  private huntTarget(s: Ship, p: Ship | null) {
+    let best = p && p.alive ? p : null;
+    let bd = best ? best.position.distanceToSquared(s.position) : Infinity;
+    for (const a of this.allies) {
+      if (!a.alive) continue;
+      const d = a.position.distanceToSquared(s.position);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
   }
 
   remove(ship: Ship) {
@@ -167,7 +182,7 @@ export class Naval implements Tickable {
     const p = this.player;
     if (p && p.alive) this.playerControls(dt, p);
     for (const s of this.ships) s.fixed(dt);
-    for (const ai of this.ais.values()) ai.fixed(dt, p, this.notoriety, this.ships);
+    for (const [s, ai] of this.ais) ai.fixed(dt, this.allies.length ? this.huntTarget(s, p) : p, this.notoriety, this.ships);
     this.gunnery.fixed(dt);
     this.loot.fixed(dt);
     // Sunk ships leave loot and go away.
