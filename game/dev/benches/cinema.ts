@@ -5,7 +5,7 @@
  *   ?still=hero|sea|land|treasure|port|characters  stages a website still (cinema/media.ts)
  *   ?portrait=rook|mags|tamsin|isolde|hale         a 4:5 character portrait
  *   ?hero=1[&fps=30]                               the hero loop; __bench.capture.start() / step() drive it frame by frame
- *   ?clip=sea|land|treasure                        a still's scene as a drifting video loop (same capture handle)
+ *   ?clip=sea|land|treasure[&seconds=8]            a still's scene as a drifting video loop (same capture handle)
  *   ?cam=x,y,z&look=x,y,z&hour=&weather=&fov=      scout a camera position
  *   ?overlay=0                                     hides the preview letterbox, captions and subtitles
  */
@@ -163,6 +163,7 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   // Website media: a staged still, or the hero loop with a frame-by-frame capture handle for tools/render-media.mjs.
   const clip = params.get('clip');
   if (clip) MEDIA.loop = true;
+  if (params.get('seconds')) MEDIA.seconds = Number(params.get('seconds'));
   const stillName = params.get('still') ?? clip;
   if (params.get('portrait')) await portrait(w, params.get('portrait')!);
   if (stillName) {

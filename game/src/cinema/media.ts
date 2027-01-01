@@ -228,7 +228,7 @@ const PORTRAITS: Record<string, { variant: Variant; seed: string; clip: ClipName
   rook: { variant: 'crew', seed: 'rook', clip: 'foldArms', hour: 17.2, where: 'beach' },
   mags: { variant: 'crewF', seed: 'mags', clip: 'idle', hour: 17.2, where: 'beach' },
   tamsin: { variant: 'townswoman', seed: 'tamsin', clip: 'foldArms', hour: 17.0, where: 'port' },
-  isolde: { variant: 'rivalF', seed: 'isolde', clip: 'swordIdle', gear: ['swordHand'], hour: 17.5, where: 'beach' },
+  isolde: { variant: 'rivalF', seed: 'isolde', clip: 'foldArms', gear: [], hour: 17.5, where: 'beach' },
   hale: { variant: 'officer', seed: 'admiral-hale', clip: 'foldArms', hour: 17.75, where: 'deck' },
 };
 
@@ -267,19 +267,20 @@ export const HERO_LOOP = MEDIA;
  * slow sway that repeats exactly every loop (the sea does not, so the render crossfades its tail into its head).
  */
 export async function heroLoop(w: CinemaWorld) {
-  setSky(w.env, 17.6, 'clear');
-  const h = -2.0;
+  // The hero still's frame (backlit galleon, the frigate trading fire behind), with the camera on a slow closed drift.
+  setSky(w.env, 17.55, 'clear');
+  const h = 2.1;
   const g = stageShip(w, 'galleon', 'pirate', SEA.clone(), h, 3, 8);
-  const f = stageShip(w, 'frigate', 'navy', SEA.clone().add(V(-230, 0, 60)), h + 0.15, 3, 8);
-  volleys(w, f, 'left', 2, 3.3, 0.02);
+  const f = stageShip(w, 'frigate', 'navy', SEA.clone().add(V(-230, 0, -40)), h - 0.15, 2, 7);
+  volleys(w, f, 'left', 1.5, 2.5, 0.02);
   w.islands.warm(SEA.x, SEA.z);
   const T = HERO_LOOP.seconds;
-  const base = V(30, 3.2, 40), sway = V(5, 1.1, 7);
+  const base = V(-58, 2.4, 46), sway = V(5, 0.9, 6);
   // A closed path in the ship's frame, one turn per loop: drifts aft and out, rises, and comes back.
   const camAt = (t: number, out: THREE.Vector3) => {
     const a = (t / T) * Math.PI * 2;
-    return out.set(base.x + Math.sin(a) * sway.x, base.y + (1 - Math.cos(a)) * sway.y * 0.5 + Math.sin(a * 2) * 0.25, base.z + (Math.cos(a) - 1) * sway.z);
+    return out.set(base.x - Math.sin(a) * sway.x, base.y + (1 - Math.cos(a)) * sway.y * 0.5 + Math.sin(a * 2) * 0.2, base.z + (Math.cos(a) - 1) * sway.z);
   };
-  hold(w, still([base], onShip(g, V(0, 12, -4)), 36, { frame: shipFrame(g), focus: 'target', camAt }));
+  hold(w, still([base], onShip(g, V(0, 14, -4)), 38, { frame: shipFrame(g), camAt }));
   return { ship: g };
 }
