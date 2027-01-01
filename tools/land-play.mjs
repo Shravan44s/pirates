@@ -147,9 +147,12 @@ if (only.includes('guns')) {
     await page.mouse.down({ button: 'right' });
     await sleep(350);
     const aimed = (await state()).aiming;
+    const tClick = Date.now();
     await page.mouse.down({ button: 'left' }); await sleep(30); await page.mouse.up({ button: 'left' });
-    await sleep(100);
-    const fired = await state();
+    // The shot lands on the next fixed step; allow for a slow frame in headless Chrome, and report the delay.
+    let fired = await state();
+    while (fired.tally.shots === shots0 && Date.now() - tClick < 1500) { await sleep(30); fired = await state(); }
+    const shotMs = Date.now() - tClick;
     await page.mouse.up({ button: 'right' });
     // Press fire again while loading: nothing may come out. Stop clicking the moment it is loaded.
     const stages = new Set();
@@ -169,7 +172,7 @@ if (only.includes('guns')) {
     }
     s = await state();
     check(`${gun}: aim, fire, then the loading cycle blocks firing until done`, aimed && fired.tally.shots === shots0 + 1 && !fired.loaded && blocked && loadedAt !== null && stages.size >= 3,
-      { weapon: fired.weapon, aimed, loadedAfterShot: fired.loaded, stages: [...stages], reloadSeconds: loadedAt && +(loadedAt / 1000).toFixed(2), clicksWhileLoading: clicks, blockedWhileLoading: blocked });
+      { weapon: fired.weapon, aimed, shotMs, loadedAfterShot: fired.loaded, stages: [...stages], reloadSeconds: loadedAt && +(loadedAt / 1000).toFixed(2), clicksWhileLoading: clicks, blockedWhileLoading: blocked });
   }
   check('no page errors (guns)', errors.length === 0, { errors: errors.slice(0, 3) });
   await page.context().close();
