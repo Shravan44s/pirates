@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #0c0f14;
+  --color-parchment: #f1e4c6;
+  --color-gold: #e8b64c;
+  --color-blood: #b3261e;
+  --color-sea: #0f4c5c;
+  --font-display: 'Georgia', 'Times New Roman', serif;
+}
+
+html, body { height: 100%; background: var(--color-ink); color: var(--color-parchment); }
+body { -webkit-font-smoothing: antialiased; overscroll-behavior: none; }

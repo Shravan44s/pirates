@@ -1,0 +1,121 @@
+/**
+ * The bridge between the game (plain TypeScript) and the React interface.
+ *   Game -> UI: write with `hud.set({...})` (throttle high-frequency values to ~10 Hz). React reads with useHud(selector).
+ *   UI -> Game: `commands.emit(cmd)`; the game subscribes with `commands.on(fn)`.
+ * Only this file defines the shape. Add optional fields; never rename existing ones.
+ */
+import { createStore } from 'zustand/vanilla';
+import type { Action } from '../core/input';
+
+export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
+export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain';
+export type Ammo = 'round' | 'chain' | 'grape' | 'fire';
+export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel';
+
+export interface MapMarker {
+  id: string;
+  kind: 'player' | 'ship' | 'enemyShip' | 'merchant' | 'island' | 'objective' | 'dig' | 'enemy' | 'camp' | 'port';
+  x: number;
+  z: number;
+  /** Heading in radians (yaw), for ships. */
+  heading?: number;
+  label?: string;
+}
+
+export interface HudState {
+  mode: Mode;
+  menu: Menu;
+  loading: { progress: number; label: string };
+  /** Which device was used last, so prompts show the right keys. */
+  device: 'keyboard' | 'gamepad' | 'touch';
+  player: { hp: number; maxHp: number; stamina: number; weapon: Weapon; ammo: number; maxAmmo: number; reloading: boolean; carrying: boolean };
+  ship: {
+    name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;
+    leftReady: number; rightReady: number; ammo: Ammo; crew: number; maxCrew: number; onFire: boolean; anchored: boolean;
+  };
+  wind: { dir: number; speed: number };
+  wallet: { gold: number; jewels: number; diamonds: number };
+  /** Camera yaw for the compass. */
+  compass: number;
+  objective: { title: string; detail: string; x?: number; z?: number } | null;
+  /** Context prompt, e.g. { text: 'Dig', action: 'interact', hold: true }. */
+  prompt: { text: string; action?: Action; hold?: boolean; progress?: number } | null;
+  toasts: { id: number; text: string; kind: 'info' | 'loot' | 'warn' | 'story' }[];
+  subtitle: { speaker: string; line: string } | null;
+  markers: MapMarker[];
+  boss: { name: string; hp: number; maxHp: number } | null;
+  notoriety: number;
+  timeOfDay: number;
+  weather: string;
+  /** Aim reticle for cannons / pistol: screen-space visibility only. */
+  aiming: boolean;
+  /** Fades the screen to black (0..1) for transitions. */
+  fade: number;
+  /** Letterbox bars for cutscenes. */
+  cinematic: boolean;
+  stats: { fps: number; backend: string; tier: string };
+}
+
+export const initialHud: HudState = {
+  mode: 'loading',
+  menu: null,
+  loading: { progress: 0, label: 'Charting the seas' },
+  device: 'keyboard',
+  player: { hp: 100, maxHp: 100, stamina: 1, weapon: 'cutlass', ammo: 1, maxAmmo: 1, reloading: false, carrying: false },
+  ship: { name: 'Sea Wren', hull: 100, maxHull: 100, sails: 1, sailLevel: 0, speedKnots: 0, heading: 0, leftReady: 1, rightReady: 1, ammo: 'round', crew: 8, maxCrew: 8, onFire: false, anchored: true },
+  wind: { dir: 0, speed: 8 },
+  wallet: { gold: 0, jewels: 0, diamonds: 0 },
+  compass: 0,
+  objective: null,
+  prompt: null,
+  toasts: [],
+  subtitle: null,
+  markers: [],
+  boss: null,
+  notoriety: 0,
+  timeOfDay: 10,
+  weather: 'clear',
+  aiming: false,
+  fade: 0,
+  cinematic: false,
+  stats: { fps: 0, backend: '', tier: '' },
+};
+
+export const hudStore = createStore<HudState>(() => initialHud);
+
+let toastId = 1;
+export const hud = {
+  get: () => hudStore.getState(),
+  set: (p: Partial<HudState>) => hudStore.setState(p),
+  /** Merge into a nested object without replacing it. */
+  patch: <K extends 'player' | 'ship' | 'wind' | 'wallet' | 'loading'>(k: K, p: Partial<HudState[K]>) =>
+    hudStore.setState({ [k]: { ...hudStore.getState()[k], ...p } } as Partial<HudState>),
+  toast(text: string, kind: HudState['toasts'][number]['kind'] = 'info', ms = 3500) {
+    const id = toastId++;
+    hudStore.setState({ toasts: [...hudStore.getState().toasts, { id, text, kind }].slice(-5) });
+    setTimeout(() => hudStore.setState({ toasts: hudStore.getState().toasts.filter((t) => t.id !== id) }), ms);
+  },
+};
+
+/** Commands from the interface to the game. Add new kinds here as needed (optional payloads only). */
+export type Command =
+  | { type: 'start'; slot?: number }
+  | { type: 'resume' }
+  | { type: 'menu'; menu: Menu }
+  | { type: 'quality'; tier: 'auto' | 'low' | 'medium' | 'high' | 'ultra' }
+  | { type: 'buyUpgrade'; id: string }
+  | { type: 'buyShip'; id: string }
+  | { type: 'startOperation'; id: string }
+  | { type: 'setCourse'; x: number; z: number }
+  | { type: 'selectAmmo'; ammo: Ammo }
+  | { type: 'selectWeapon'; weapon: Weapon }
+  | { type: 'fastTravel'; islandId: string }
+  | { type: 'setting'; key: string; value: number | boolean | string }
+  | { type: 'quitToTitle' };
+
+type Listener = (c: Command) => void;
+const listeners = new Set<Listener>();
+export const commands = {
+  emit: (c: Command) => listeners.forEach((f) => f(c)),
+  on: (f: Listener) => { listeners.add(f); return () => listeners.delete(f); },
+};
