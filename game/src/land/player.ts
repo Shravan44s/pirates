@@ -293,7 +293,7 @@ export class Player implements Fighter {
     this.moveBody(dt, this.vel.x, this.vel.z);
     c.turnRate = angleDiff(this.lastYaw, this.yaw) / dt;
     this.lastYaw = this.yaw;
-    c.combatState = this.state === 'dead' ? 'dead' : this.state === 'stagger' ? 'hit' : this.state === 'attack' || this.state === 'lunge' ? 'attack'
+    c.combatState = this.state === 'stagger' ? 'hit' : this.state === 'attack' || this.state === 'lunge' ? 'attack'
       : this.blocking ? 'block' : gun?.reloading ? 'reload' : this.aimingGun ? 'aim' : this.focus ? 'alert' : 'idle';
   }
 

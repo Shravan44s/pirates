@@ -1,34 +1,42 @@
 /**
- * People on foot who are not the player: Armada marines and officers, rival pirates, and the player's own crew who
- * follow and fight. No navmesh: each walks straight for its goal, pushed apart from the others and steered around
- * obstacles by three short whisker rays; deep water counts as an obstacle.
+ * People on foot who are not the player: Armada marines and officers, rival pirates, and the player's own crew. No
+ * navmesh: each walks straight for its goal, pushed apart from the others and steered around obstacles by three short
+ * whisker rays; deep water counts as an obstacle.
  *
- * Behaviour: idle or patrol around the camp; alert on sight (cone + line of sight), on noise (shots, explosions) or when a
- * friend is hit; then fight. At most two foes hold an "attack token" per target and close in to swing; the rest circle
- * at a distance, shoot when they have a clear line, and take their turn. They block some swings, get staggered by a
- * parry, and back off when badly hurt.
+ * In a fight each one picks between the gun and the blade:
+ *   gun    with a loaded gun and a clear line at range: aim (a glint at the muzzle before the shot), fire, then fall back
+ *          to cover if there is some and load (powder, ball, ramrod, prime) before shooting again. Marines of a band
+ *          fire together on the officer's word (see squad.ts).
+ *   blade  at most two hold an "attack token" per target and close in; the rest circle. Every blow is telegraphed: a
+ *          slow wind-up with a glint on the blade, gold for a cut you can parry, red for a heavy blow to dodge. Hits
+ *          make them flinch and lose their turn; a finisher knocks them down.
+ * Sides: the navy fights everyone, rivals fight the navy and the captain, the crew follow the captain and fight for him.
  */
 import * as THREE from 'three/webgpu';
 import type RAPIER from '@dimforge/rapier3d-simd-compat';
 import { Rng, angleDiff, clamp, damp, dampAngle } from '../core/math';
 import type { Engine } from '../core/engine';
 import type { Character, GroundFn } from './character';
-import { BladeSweep, type CombatWorld, type Fighter, type Hit, type HitResult } from './combat';
+import { BladeSweep, hostile, type CombatWorld, type Fighter, type Hit, type HitResult, type Team } from './combat';
+import { GUNS, Loader, musketMuzzle, type GunKind } from './guns';
+import type { Band, Squad } from './squad';
 
 export type NpcKind = 'marine' | 'officer' | 'rival' | 'crew';
 
-interface KindStats { hp: number; damage: number; block: number; pistol: number; speed: number; sight: number }
+interface KindStats { hp: number; damage: number; block: number; speed: number; sight: number }
 const STATS: Record<NpcKind, KindStats> = {
-  marine: { hp: 80, damage: 11, block: 0.2, pistol: 0.8, speed: 3.6, sight: 20 },
-  officer: { hp: 170, damage: 17, block: 0.45, pistol: 1, speed: 3.8, sight: 22 },
-  rival: { hp: 55, damage: 12, block: 0.12, pistol: 0.5, speed: 4.0, sight: 16 },
-  crew: { hp: 90, damage: 14, block: 0.3, pistol: 0, speed: 4.2, sight: 18 },
+  marine: { hp: 80, damage: 9, block: 0.15, speed: 3.8, sight: 30 },
+  officer: { hp: 170, damage: 13, block: 0.35, speed: 3.9, sight: 32 },
+  rival: { hp: 60, damage: 9, block: 0.1, speed: 4.2, sight: 26 },
+  crew: { hp: 110, damage: 14, block: 0.3, speed: 4.6, sight: 26 },
 };
 const OFFICER_NAMES = ['Lieutenant Harrow', 'Captain Vane', 'Lieutenant Crane', 'Major Ashby', 'Commander Rook'];
-const RADIUS = 0.3, HALF = 0.6, TOKENS = 2;
+const RADIUS = 0.3, HALF = 0.6, REACH = 1.45;
+/** Damage of a ball fired by someone other than the captain, as a fraction of the gun's own. */
+const NPC_SHOT = 0.2;
 
-type Mode = 'idle' | 'alert' | 'fight' | 'retreat' | 'follow' | 'down' | 'dead';
-type Act = 'none' | 'attack' | 'aim' | 'reload' | 'block' | 'stagger';
+export type Mode = 'idle' | 'alert' | 'fight' | 'retreat' | 'follow' | 'down' | 'dead';
+export type Act = 'none' | 'attack' | 'aim' | 'reload' | 'block' | 'stagger' | 'knocked';
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _d = new THREE.Vector3();
 
@@ -41,11 +49,13 @@ export interface SquadServices {
   makeChar: (kind: NpcKind, seed: number) => Character;
 }
 
+export const teamOf = (k: NpcKind): Team => (k === 'crew' ? 'crew' : k === 'rival' ? 'rival' : 'navy');
+
 export class Npc implements Fighter {
   readonly pos = new THREE.Vector3();
   readonly prev = new THREE.Vector3();
   readonly radius = 0.36;
-  readonly team: 'crew' | 'foe';
+  readonly team: Team;
   readonly name: string;
   yaw = 0;
   hp: number;
@@ -55,6 +65,25 @@ export class Npc implements Fighter {
   target: Fighter | null = null;
   hasToken = false;
   readonly home = new THREE.Vector3();
+  /** The gun this fighter carries (null: blade only). */
+  readonly gun: Loader | null;
+  /** The band this fighter fires volleys with, if any. */
+  band: Band | null = null;
+  /** The current telegraph: when it started (fixed-step seconds), and whether it is a heavy blow or a shot. */
+  glint: { at: number; kind: 'light' | 'heavy' | 'shot' } | null = null;
+  /** Seconds this fighter has existed (fixed steps). */
+  time = 0;
+  deadT = 0;
+  /** Far from the camera: think less often, no shadows. */
+  far = false;
+  squad: Squad | null = null;
+  /** When the volley (or own shot) goes off, fixed-step seconds. */
+  fireAt = -1;
+  /** Cover spot this fighter is heading for or using, if any. */
+  cover: THREE.Vector3 | null = null;
+  firedAt = -100;
+  /** Who hurt this fighter last (to credit kills). */
+  lastHitBy: Fighter | null = null;
 
   private vel = new THREE.Vector2();
   private goal = new THREE.Vector3();
@@ -63,35 +92,39 @@ export class Npc implements Fighter {
   private thinkT: number;
   private coolT = 0;
   private shootT: number;
-  private ammo = 1;
   private waitT = 0;
-  /** The opponent's swing last looked at (clip and progress), to decide on a block once per swing. */
+  private hurtAt = -100;
   private seenClip: string | null = null;
   private seenP = 0;
   private combo = 0;
   private heavy = false;
+  private struck = false;
   private blade = new BladeSweep();
   private slot: number;
   private body: RAPIER.RigidBody;
   private rng: Rng;
-  deadT = 0;
-  squad: Squad | null = null;
+  private lastYaw = 0;
 
   constructor(readonly char: Character, readonly kind: NpcKind, readonly level: number, at: THREE.Vector3, private s: SquadServices, seed: number) {
     const st = STATS[kind];
     this.rng = new Rng(seed);
-    this.team = kind === 'crew' ? 'crew' : 'foe';
-    this.maxHp = this.hp = Math.round(st.hp * (1 + 0.25 * (level - 1)));
+    this.team = teamOf(kind);
+    this.maxHp = this.hp = Math.round(st.hp * (1 + 0.2 * (level - 1)));
     this.mode = kind === 'crew' ? 'follow' : 'idle';
     this.name = kind === 'officer' ? this.rng.pick(OFFICER_NAMES) : kind;
     this.thinkT = this.rng.range(0, 0.3);
-    this.shootT = this.rng.range(1, 4);
+    this.shootT = this.rng.range(0.5, 2.5);
     this.slot = this.rng.range(0, Math.PI * 2);
+    // Marines carry muskets, officers pistols; pirates and the crew whatever they could get.
+    const r = this.rng.next();
+    const gun: GunKind | null = kind === 'marine' ? 'musket' : kind === 'officer' ? 'pistol'
+      : kind === 'rival' ? (r < 0.5 ? 'pistol' : r < 0.75 ? 'musket' : null) : r < 0.45 ? 'pistol' : r < 0.8 ? 'musket' : null;
+    this.gun = gun ? new Loader(gun, s.combat.s.audio) : null;
     this.home.copy(at);
     this.pos.copy(at);
     this.prev.copy(at);
     this.goal.copy(at);
-    this.yaw = this.rng.range(-Math.PI, Math.PI);
+    this.yaw = this.lastYaw = this.rng.range(-Math.PI, Math.PI);
     const { world, R } = s.engine.physics;
     // A kinematic capsule so the player bumps into people instead of walking through them.
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y + HALF + RADIUS, at.z));
@@ -105,8 +138,14 @@ export class Npc implements Fighter {
   }
 
   get alive() { return this.mode !== 'dead' && this.mode !== 'down'; }
-  private get stats() { return STATS[this.kind]; }
+  get hurtAgo() { return this.time - this.hurtAt; }
+  get stats() { return STATS[this.kind]; }
+  /** Winding up a blow right now (the telegraph), and whether it is heavy. */
+  get windingUp() { return this.act === 'attack' && (this.char.action?.progress ?? 1) < (this.heavy ? 0.36 : 0.27); }
+  get heavyBlow() { return this.heavy; }
+  get aimT() { return this.act === 'aim' ? this.actT : 0; }
 
+  /** Sword in hand, pistol at the hip (the musket, if any, is drawn on the back by the props). */
   private holster() {
     const c = this.char;
     c.setGear('swordHand', true);
@@ -115,33 +154,52 @@ export class Npc implements Fighter {
     c.setGear('pistolHip', c.template.outfit.gear.pistol === true);
   }
 
+  /** Puts this fighter straight into a fight with `t` (a battle already raging). */
+  engage(t: Fighter) {
+    this.target = t;
+    this.mode = 'fight';
+    this.waitT = 0;
+  }
+
   // ---------------------------------------------------------------- rules
 
   fixed(dt: number, squad: Squad) {
     this.prev.copy(this.pos);
+    this.time += dt;
     const c = this.char;
-    if (this.mode === 'dead') { this.deadT += dt; return; }
+    if (this.mode === 'dead') { this.deadT += dt; c.combatState = 'dead'; return; }
     if (this.mode === 'down') {
       // Crew are never lost for good: they get back up.
       this.deadT += dt;
-      if (this.deadT > 9 && !c.isPlaying('getUp')) { this.hp = this.maxHp * 0.4; c.play('getUp', { speed: 1.1, fade: 0.2 }); this.body.setEnabled(true); this.mode = 'follow'; this.act = 'stagger'; this.actT = 0; }
+      c.combatState = 'down';
+      if (this.deadT > 8 && !c.isPlaying('getUp')) { this.hp = this.maxHp * 0.5; c.play('getUp', { speed: 1.1, fade: 0.2 }); this.body.setEnabled(true); this.mode = 'follow'; this.act = 'stagger'; this.actT = 0; }
       return;
     }
     this.actT += dt;
     this.coolT -= dt;
     this.shootT -= dt;
     this.thinkT -= dt;
-    if (this.thinkT <= 0) { this.thinkT = 0.2; this.think(squad); }
-    let speed = 0;
+    if (this.thinkT <= 0) { this.thinkT = this.far ? 0.5 : 0.2; this.think(squad); }
     switch (this.act) {
       case 'attack': this.attacking(); break;
-      case 'aim': this.aiming(dt); break;
+      case 'aim': this.aiming(dt, squad); break;
       case 'stagger': if (!c.isPlaying() && this.actT > 0.3) this.act = 'none'; break;
+      case 'knocked':
+        // Down on the sand, then up again.
+        if (this.actT > 1.35 && !c.isPlaying('getUp')) c.play('getUp', { speed: 1.5, fade: 0.15 });
+        if (this.actT > 1.4 && !c.isPlaying()) { this.act = 'none'; this.coolT = 0.6; }
+        break;
       case 'block': if (this.actT > 0.9) { this.act = 'none'; c.setUpper(null, { fade: 0.15 }); } break;
       default: break;
     }
+    let speed = 0;
     if (this.act === 'none' || this.act === 'reload' || this.act === 'block') speed = this.decide(dt, squad);
+    if (this.act === 'reload') speed = this.reloading(dt);
     this.steer(dt, speed, squad);
+    c.turnRate = angleDiff(this.lastYaw, this.yaw) / dt;
+    this.lastYaw = this.yaw;
+    c.combatState = this.act === 'attack' ? 'attack' : this.act === 'aim' ? (this.time - this.firedAt < 0.3 ? 'fire' : 'aim') : this.act === 'reload' ? 'reload'
+      : this.act === 'block' ? 'block' : this.act === 'stagger' ? 'hit' : this.act === 'knocked' ? 'down' : this.mode === 'fight' || this.mode === 'alert' ? 'alert' : 'idle';
   }
 
   /** Slow decisions, a few times a second: perception and targets. */
@@ -152,36 +210,35 @@ export class Npc implements Fighter {
       if (f) { this.target = f; this.alarm(squad); }
     }
     if (this.mode === 'fight' || this.mode === 'alert' || this.mode === 'retreat') {
-      if (!this.target || !this.target.alive) {
-        this.target = squad.nearestFoe(this, this.stats.sight * 1.5);
-        if (!this.target) { squad.release(this); this.mode = this.team === 'crew' ? 'follow' : 'idle'; this.holster(); }
-      }
+      // Switch to someone much closer than the current target (battles shift), or find a new one.
+      const near = squad.nearestFoe(this, this.stats.sight * 1.5);
+      if (!this.target || !this.target.alive) this.target = near;
+      else if (near && near !== this.target && near.pos.distanceTo(me) + 4 < this.target.pos.distanceTo(me) && this.act === 'none') { squad.release(this); this.target = near; }
+      if (!this.target) { squad.release(this); this.mode = this.team === 'crew' ? 'follow' : 'idle'; this.holster(); }
       // A crewman breaks off if the captain wanders away.
-      if (this.team === 'crew' && squad.leader && squad.leader.pos.distanceTo(me) > 22) { squad.release(this); this.target = null; this.mode = 'follow'; }
+      if (this.team === 'crew' && squad.leader && squad.leader.pos.distanceTo(me) > 26) { squad.release(this); this.target = null; this.mode = 'follow'; }
     }
-    if (this.mode === 'fight' && this.target && this.team === 'foe') {
+    if (this.mode === 'fight' && this.target) {
       const d = this.target.pos.distanceTo(me);
-      if (!this.hasToken && d < 7) squad.request(this);
-      if (this.hp < this.maxHp * 0.3 && this.kind !== 'officer' && this.rng.chance(0.08)) { this.mode = 'retreat'; this.waitT = 3; squad.release(this); }
+      if (!this.hasToken && d < 8) squad.request(this);
+      if (this.team !== 'crew' && this.hp < this.maxHp * 0.25 && this.kind !== 'officer' && this.rng.chance(0.05)) { this.mode = 'retreat'; this.waitT = 2.5; squad.release(this); }
     }
-    if (this.team === 'crew' && this.mode === 'fight') this.hasToken = true;
   }
 
   /** Sighted a foe: shout, turn, and wake up nearby friends. */
   alarm(squad: Squad) {
     if (this.mode === 'fight' || this.mode === 'alert') return;
     this.mode = 'alert';
-    this.waitT = this.team === 'crew' ? 0.1 : this.rng.range(0.4, 0.8);
-    if (this.team === 'foe') this.char.flinch('railCall', { speed: 1.6 });
-    for (const o of squad.npcs) if (o !== this && o.team === this.team && o.mode === 'idle' && o.pos.distanceTo(this.pos) < 16) { o.target = this.target; o.mode = 'alert'; o.waitT = this.rng.range(0.5, 1.2); }
+    this.waitT = this.team === 'crew' ? 0.1 : this.rng.range(0.3, 0.6);
+    if (this.team !== 'crew') this.char.flinch('railCall', { speed: 1.6 });
+    for (const o of squad.npcs) if (o !== this && o.team === this.team && o.mode === 'idle' && o.pos.distanceTo(this.pos) < 18) { o.target = this.target; o.mode = 'alert'; o.waitT = this.rng.range(0.4, 1.0); }
   }
 
   /** What to do this step when not in the middle of an action; returns the wanted speed. */
   private decide(dt: number, squad: Squad): number {
-    const st = this.stats, t = this.target, c = this.char;
+    const st = this.stats, t = this.target;
     switch (this.mode) {
       case 'idle': {
-        // Wander slowly around the camp.
         if (this.pos.distanceTo(this.goal) < 0.6 || this.waitT > 0) {
           this.waitT -= dt;
           if (this.waitT <= 0 && this.rng.chance(dt * 0.4)) {
@@ -195,56 +252,80 @@ export class Npc implements Fighter {
       case 'follow': {
         const L = squad.leader;
         if (!L) return 0;
-        // Fall in behind the captain, one to each side.
-        const side = squad.npcs.filter((n) => n.team === 'crew').indexOf(this) % 2 ? 1 : -1;
-        this.goal.set(L.pos.x - Math.sin(L.yaw) * 2.2 + Math.cos(L.yaw) * 1.4 * side, 0, L.pos.z - Math.cos(L.yaw) * 2.2 - Math.sin(L.yaw) * 1.4 * side);
+        // Fall in behind the captain, spread to the sides.
+        const crew = squad.npcs.filter((n) => n.team === 'crew');
+        const i = crew.indexOf(this), side = i % 2 ? 1 : -1, row = 2.2 + Math.floor(i / 2) * 1.6;
+        this.goal.set(L.pos.x - Math.sin(L.yaw) * row + Math.cos(L.yaw) * 1.5 * side, 0, L.pos.z - Math.cos(L.yaw) * row - Math.sin(L.yaw) * 1.5 * side);
         const d = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
-        return d < 0.8 ? 0 : clamp(d * 1.2, 1.2, st.speed * 1.4);
+        return d < 0.8 ? 0 : clamp(d * 1.4, 1.2, st.speed * 1.6);
       }
       case 'alert':
         this.waitT -= dt;
         if (t) this.faceTo(t.pos, dt, 6);
-        if (this.waitT <= 0) { this.mode = 'fight'; c.setGear('swordHand', true); }
+        if (this.waitT <= 0) this.mode = 'fight';
         return 0;
       case 'retreat': {
         this.waitT -= dt;
         if (!t || this.waitT <= 0) { this.mode = 'fight'; return 0; }
         _v.subVectors(this.pos, t.pos).setY(0).normalize();
         this.goal.copy(this.pos).addScaledVector(_v, 4);
-        return 3.2;
+        return 3.4;
       }
-      case 'fight': {
-        if (!t) return 0;
-        const d = Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
-        this.maybeBlock(t, d);
-        if (this.act === 'block') { this.faceTo(t.pos, dt, 10); return 0; }
-        // Shoot from range when the line is clear and it is our turn to.
-        if (this.ammo > 0 && this.shootT <= 0 && d > 4.5 && d < 16 && this.rng.chance(st.pistol) && this.act === 'none' && this.clearShot(t)) {
-          this.startAim();
-          return 0;
-        }
-        if (this.shootT <= 0) this.shootT = this.rng.range(2, 4);
-        const reach = 1.45;
-        if (this.hasToken) {
-          this.goal.copy(t.pos).addScaledVector(_v.subVectors(this.pos, t.pos).setY(0).normalize(), reach);
-          if (d < reach + 0.45 && this.coolT <= 0 && this.act === 'none') {
-            this.faceTo(t.pos, dt, 12);
-            if (Math.abs(angleDiff(this.yaw, Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z))) < 0.5) this.startAttack(squad);
-            return 0;
-          }
-          return d > reach + 0.3 ? Math.min(st.speed, (d - reach) * 2 + 1) : 0;
-        }
-        // Without a token: hold a loose ring around the target, drifting round it.
-        this.slot += dt * 0.15;
-        const ring = 3.6 + (this.slot % 1) * 0.8;
-        const a = Math.atan2(this.pos.x - t.pos.x, this.pos.z - t.pos.z) * 0.85 + this.slot * 0.15;
-        this.goal.set(t.pos.x + Math.sin(a) * ring, 0, t.pos.z + Math.cos(a) * ring);
-        const gd = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
-        if (gd < 0.7) { this.faceTo(t.pos, dt, 6); return 0; }
-        return gd > 3 ? st.speed : 1.4;
-      }
+      case 'fight': return this.fight(dt, squad);
       default: return 0;
     }
+  }
+
+  private fight(dt: number, squad: Squad) {
+    const st = this.stats, t = this.target;
+    if (!t) return 0;
+    const d = Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
+    if (this.act === 'reload') return 0;
+    this.maybeBlock(t, d);
+    if (this.act === 'block') { this.faceTo(t.pos, dt, 10); return 0; }
+    const g = this.gun;
+    if (g && this.act === 'none') {
+      const range = g.kind === 'musket' ? 42 : 18;
+      // Shoot from range: with the band's volley when there is one, else when it is our turn.
+      const volley = this.band?.volleyAt ?? -1;
+      const inRange = d > 4.5 && d < range;
+      if (g.loaded && inRange && (!this.hasToken || d > 7)) {
+        if (volley > this.time && this.clearShot(t)) { this.startAim(volley + this.rng.range(0, 0.18)); return 0; }
+        if (!this.band && this.shootT <= 0 && this.clearShot(t)) { this.startAim(this.time + GUNS[g.kind].aimTime * (1.15 - 0.05 * this.level)); return 0; }
+      }
+      if (this.shootT <= 0) this.shootT = this.rng.range(1.5, 3.5);
+      // Empty with the enemy still some way off: fall back (to cover if any) and load.
+      if (!g.loaded && d > 6) { this.startReload(squad); return 0; }
+      // Loaded and out of reach: hold at musket range rather than charging (the band's line), unless it is our turn to close in.
+      if (g.loaded && !this.hasToken && d > 9 && this.band) return this.holdLine(t, dt, range);
+    }
+    if (this.hasToken) {
+      this.goal.copy(t.pos).addScaledVector(_v.subVectors(this.pos, t.pos).setY(0).normalize(), REACH);
+      if (d < REACH + 0.5 && this.coolT <= 0 && this.act === 'none') {
+        this.faceTo(t.pos, dt, 12);
+        if (Math.abs(angleDiff(this.yaw, Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z))) < 0.5) this.startAttack(squad);
+        return 0;
+      }
+      if (d < REACH + 0.5) { this.faceTo(t.pos, dt, 8); return 0; }
+      return Math.min(st.speed * (d > 8 ? 1.25 : 1), (d - REACH) * 2 + 1);
+    }
+    // Without a token: a loose ring around the target, drifting round it.
+    this.slot += dt * 0.15;
+    const ring = 3.8 + (this.slot % 1) * 0.9;
+    const a = Math.atan2(this.pos.x - t.pos.x, this.pos.z - t.pos.z) * 0.85 + this.slot * 0.15;
+    this.goal.set(t.pos.x + Math.sin(a) * ring, 0, t.pos.z + Math.cos(a) * ring);
+    const gd = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
+    if (gd < 0.7) { this.faceTo(t.pos, dt, 6); return 0; }
+    return gd > 3 ? st.speed : 1.4;
+  }
+
+  /** Musketeers keep their distance and their line: step up to within range, then stand. */
+  private holdLine(t: Fighter, dt: number, range: number) {
+    const d = Math.hypot(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
+    this.faceTo(t.pos, dt, 6);
+    if (d < range * 0.8) return 0;
+    this.goal.copy(t.pos).addScaledVector(_v.subVectors(this.pos, t.pos).setY(0).normalize(), range * 0.6);
+    return this.stats.speed * 0.8;
   }
 
   private maybeBlock(t: Fighter, d: number) {
@@ -254,8 +335,10 @@ export class Npc implements Fighter {
     this.seenClip = a.clip;
     this.seenP = a.progress;
     if (!fresh || d > 2.8 || this.act !== 'none') return;
+    // Hard to block the captain's cuts: fighting should be won by pressing the button.
+    const chance = (this.stats.block + 0.05 * (this.level - 1)) * (t === this.squad?.leader ? 0.5 : 1);
     const facing = Math.abs(angleDiff(Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z), this.yaw)) < 1;
-    if (facing && this.rng.chance(this.stats.block + 0.05 * (this.level - 1))) {
+    if (facing && this.rng.chance(chance)) {
       this.act = 'block';
       this.actT = 0;
       this.char.setUpper('block', { at: 0.32, fade: 0.06 });
@@ -267,27 +350,36 @@ export class Npc implements Fighter {
     _d.set(t.pos.x - _a.x, t.pos.y + 1.2 - _a.y, t.pos.z - _a.z);
     const len = _d.length();
     _d.divideScalar(len);
-    const hit = this.s.engine.physics.ray(_a.x, _a.y, _a.z, _d.x, _d.y, _d.z, len, (c) => !c.isSensor() && c.parent()?.userData !== 'fighter');
-    return !hit;
+    return !this.s.engine.physics.ray(_a.x, _a.y, _a.z, _d.x, _d.y, _d.z, len, (c) => !c.isSensor() && c.parent()?.userData !== 'fighter');
   }
+
+  // ---------------------------------------------------------------- blade
 
   private startAttack(squad: Squad) {
     const c = this.char;
-    this.heavy = this.kind === 'officer' ? this.rng.chance(0.35) : this.rng.chance(0.12);
+    this.heavy = this.kind === 'officer' ? this.rng.chance(0.4) : this.rng.chance(0.18);
     this.combo = 0;
     this.act = 'attack';
     this.actT = 0;
-    // Slower than the player's swings: a clear wind-up to read and parry.
-    c.play(this.heavy ? 'heavy' : 'slashA', { speed: this.heavy ? 0.95 : 0.9 + 0.04 * this.level, fade: 0.12, blendOut: this.heavy ? 0.25 : 0.04 });
+    // A slow, readable wind-up, then the cut at full speed (see attacking()).
+    c.play(this.heavy ? 'heavy' : 'slashA', { speed: this.heavy ? 0.55 : 0.35, fade: 0.12, blendOut: this.heavy ? 0.25 : 0.04 });
+    this.glint = { at: this.time, kind: this.heavy ? 'heavy' : 'light' };
+    this.struck = false;
     this.blade.start(c);
-    this.s.combat.s.audio.play('sword_swing', { pos: this.pos, rate: 0.85 + this.rng.range(0, 0.2) });
     squad.hold(this);
   }
 
   private attacking() {
     const c = this.char, a = c.action;
     if (!a || (a.clip !== 'slashA' && a.clip !== 'slashB' && a.clip !== 'heavy')) { this.endAttack(); return; }
-    const dmg = this.stats.damage * (1 + 0.15 * (this.level - 1)) * (this.heavy ? 1.8 : 1);
+    // Wind-up slow, then the cut at full speed with its whoosh.
+    const windEnd = a.clip === 'heavy' ? 0.36 : a.clip === 'slashA' && this.combo === 0 ? 0.27 : 0;
+    if (!this.struck && a.progress >= windEnd) {
+      this.struck = true;
+      c.setActionSpeed(a.clip === 'heavy' ? 1.15 : 0.95 + 0.04 * this.level);
+      this.s.combat.s.audio.play('sword_swing', { pos: this.pos, rate: 0.8 + this.rng.range(0, 0.2) });
+    }
+    const dmg = this.stats.damage * (1 + 0.12 * (this.level - 1)) * (this.heavy ? 1.9 : 1);
     this.blade.step(this.s.combat, this, a.clip, a.progress, dmg, this.heavy ? 'heavy' : 'light');
     // Root motion, but never into the target.
     let step = c.takeRootMotion();
@@ -295,9 +387,11 @@ export class Npc implements Fighter {
     this.pos.x += Math.sin(this.yaw) * step;
     this.pos.z += Math.cos(this.yaw) * step;
     // A second cut now and then at higher levels.
-    if (a.clip === 'slashA' && a.progress > 0.55 && this.combo === 0 && this.rng.chance(0.15 + 0.08 * this.level) && this.target && this.target.pos.distanceTo(this.pos) < 2.2) {
+    if (a.clip === 'slashA' && a.progress > 0.55 && this.combo === 0 && this.rng.chance(0.08 + 0.07 * this.level) && this.target && this.target.pos.distanceTo(this.pos) < 2.2) {
       this.combo = 1;
-      c.play('slashB', { speed: 1.0, fade: 0.08, blendOut: 0.04 });
+      c.play('slashB', { speed: 0.9, fade: 0.08, blendOut: 0.04 });
+      this.glint = { at: this.time, kind: 'light' };
+      this.struck = false;
       this.blade.start(c);
       return;
     }
@@ -309,45 +403,110 @@ export class Npc implements Fighter {
 
   private endAttack() {
     this.act = 'none';
-    this.coolT = this.rng.range(1.0, 2.4) - 0.1 * this.level;
-    // Give someone else a turn.
-    if (this.team === 'foe' && this.rng.chance(0.5)) this.squad?.release(this);
+    this.glint = null;
+    this.coolT = this.rng.range(1.3, 2.6) - 0.12 * this.level;
+    if (this.team !== 'crew' && this.rng.chance(0.5)) this.squad?.release(this);
   }
 
-  private startAim() {
-    const c = this.char;
+  // ---------------------------------------------------------------- gun
+
+  private startAim(at: number) {
+    const c = this.char, g = this.gun!;
     this.act = 'aim';
     this.actT = 0;
-    c.setGear('swordHand', false);
-    c.setGear('swordHip', true);
-    c.setGear('pistolHip', false);
-    c.setGear('pistolHand', true);
+    this.fireAt = at;
+    this.squad?.release(this);
+    if (g.kind === 'pistol') {
+      c.setGear('swordHand', false);
+      c.setGear('swordHip', true);
+      c.setGear('pistolHip', false);
+      c.setGear('pistolHand', true);
+    } else c.setGear('swordHand', false);
     c.setUpper('pistolAim', { fade: 0.2 });
   }
 
-  private aiming(dt: number) {
-    const t = this.target, c = this.char;
-    if (!t || !t.alive) { c.setUpper(null); this.act = 'none'; this.holster(); return; }
+  private aiming(dt: number, squad: Squad) {
+    const t = this.target, c = this.char, g = this.gun!;
+    if (!t || !t.alive) { this.stopAim(); return; }
     this.faceTo(t.pos, dt, 8);
     const d = t.pos.distanceTo(this.pos);
     c.setAimPitch(clamp(Math.atan2(t.pos.y - this.pos.y, d) / 1.57, -1, 1));
-    // A telegraphed aim (about a second) gives time to roll or take cover.
-    if (this.actT > 1.05 && this.ammo > 0) {
-      this.ammo = 0;
-      c.muzzlePoint(_a);
-      _d.set(t.pos.x, t.pos.y + 1.25, t.pos.z).sub(_a).normalize();
-      const spread = Math.max(0.02, 0.12 - 0.02 * this.level) + d * 0.004;
-      this.s.combat.shoot(this, _a, _d, 30, 20 * (1 + 0.15 * (this.level - 1)), spread);
-      this.s.combat.s.audio.play('pistol_fire', { pos: _a });
-      this.s.combat.s.vfx.emit('muzzle', _a.clone(), { dir: _d.clone(), scale: 0.35 });
-      c.flinch('pistolShoot', { speed: 1.3 });
+    // The muzzle glints in the last moment before the shot: time to roll or duck.
+    if (!this.glint && this.time > this.fireAt - 0.45 && g.loaded) this.glint = { at: this.time, kind: 'shot' };
+    if (this.time >= this.fireAt && g.loaded) {
+      g.fired();
+      this.firedAt = this.time;
+      this.glint = null;
+      _d.set(t.pos.x, t.pos.y + 1.2, t.pos.z);
+      const muzzle = this.muzzle(_a, _d);
+      _d.sub(muzzle).normalize();
+      const st = GUNS[g.kind];
+      // Steady at close range and against people; the captain is harder to hit (and only so often).
+      const atHero = t === this.s.combat.hero;
+      const hero = atHero && !squad.permitShot();
+      const spread = (hero ? 0.2 : 0.015) + Math.max(0, 0.05 - 0.008 * this.level) + d * (atHero ? 0.0035 : 0.0015);
+      this.s.combat.shoot(this, muzzle, _d, st.range, st.damage * NPC_SHOT * (1 + 0.15 * (this.level - 1)), spread);
+      const fx = this.s.combat.s;
+      fx.audio.play(st.sound, { pos: muzzle, rate: 0.92 + this.rng.range(0, 0.16) });
+      fx.vfx.emit('muzzle', muzzle.clone(), { dir: _d.clone(), scale: st.smoke * 0.85 });
+      fx.vfx.emit('cannonSmoke', muzzle.clone().addScaledVector(_d, 0.7), { dir: _d.clone(), scale: st.smoke * 0.15, count: 4 });
+      c.flinch('pistolShoot', { speed: 1.2 });
+      c.recoil(g.kind);
     }
-    if (this.actT > 1.6) {
-      c.setUpper(null, { fade: 0.2 });
-      this.act = 'reload';
-      this.s.combat.s.audio.play('pistol_reload', { pos: this.pos, volume: 0.6 });
-      c.flinch('pistolReload', { speed: 0.7, onDone: () => { this.ammo = 1; this.act = 'none'; this.shootT = this.rng.range(4, 9); this.holster(); } });
+    if (!g.loaded && this.time - this.firedAt > 0.45) { this.stopAim(); this.startReload(squad); }
+    // Aimed too long (target hid): give up.
+    if (this.actT > 4) this.stopAim();
+  }
+
+  private muzzle(out: THREE.Vector3, at: THREE.Vector3) {
+    if (this.gun?.kind === 'musket') {
+      this.char.bones.hand_r.getWorldPosition(out);
+      _v.subVectors(at, out).normalize();
+      return musketMuzzle(this.char, _v, out);
     }
+    return this.char.muzzlePoint(out);
+  }
+
+  private stopAim() {
+    this.char.setUpper(null, { fade: 0.2 });
+    this.glint = null;
+    this.act = 'none';
+    this.holster();
+  }
+
+  /** Falls back to cover (if there is any close by), then loads. */
+  private startReload(squad: Squad) {
+    const g = this.gun;
+    if (!g || g.loaded) return;
+    this.act = 'reload';
+    this.actT = 0;
+    this.holster();
+    if (this.gun?.kind === 'musket') this.char.setGear('swordHand', false);
+    this.cover = this.target ? squad.takeCover(this, this.target.pos) : null;
+  }
+
+  /** While loading: walk to cover first, then stand and work the ramrod. Returns the wanted speed. */
+  private reloading(dt: number) {
+    const g = this.gun!, c = this.char;
+    if (this.cover) {
+      this.goal.copy(this.cover);
+      const d = Math.hypot(this.cover.x - this.pos.x, this.cover.z - this.pos.z);
+      if (d > 0.5 && this.actT < 4) return this.stats.speed;
+    }
+    if (!g.reloading && !g.loaded) {
+      g.start();
+      const clip = c.template.body.clips.get('pistolReload');
+      c.flinch('pistolReload', { speed: (clip?.duration ?? 1.67) / g.stats.reload });
+    }
+    if (this.target) this.faceTo(this.target.pos, dt, 4);
+    // Loading is slower in a scrap than on the practice ground.
+    if (g.step(dt, this.pos, 0.85 + 0.05 * this.level)) {
+      this.act = 'none';
+      this.shootT = this.rng.range(0.3, 1.5);
+      this.squad?.leaveCover(this);
+      this.holster();
+    }
+    return 0;
   }
 
   private faceTo(p: THREE.Vector3, dt: number, rate: number) {
@@ -363,11 +522,13 @@ export class Npc implements Fighter {
     // Separation.
     for (const o of squad.everyone) {
       if (o === this || !o.alive) continue;
-      const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z, od = Math.hypot(ox, oz);
+      const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z;
+      if (Math.abs(ox) > 1.1 || Math.abs(oz) > 1.1) continue;
+      const od = Math.hypot(ox, oz);
       if (od < 1.1 && od > 1e-3) { const k = (1.1 - od) * 3; wx += (ox / od) * k; wz += (oz / od) * k; }
     }
-    // Whiskers every few steps, when walking.
-    if (speed > 0.5 && this.thinkT > 0.1 && this.thinkT <= 0.1 + dt) this.whiskers(wx, wz);
+    // Whiskers every few steps, when walking (not for far figures).
+    if (!this.far && speed > 0.5 && this.thinkT > 0.1 && this.thinkT <= 0.1 + dt) this.whiskers(wx, wz);
     this.avoid.multiplyScalar(Math.max(0, 1 - dt * 2));
     wx += this.avoid.x * speed;
     wz += this.avoid.y * speed;
@@ -379,7 +540,7 @@ export class Npc implements Fighter {
     else this.vel.set(0, 0);
     this.pos.y = this.s.ground(this.pos.x, this.pos.z);
     const h = this.vel.length();
-    if (h > 0.6 && this.act !== 'attack' && this.act !== 'aim' && !(this.mode === 'fight' && this.act === 'block')) this.yaw = dampAngle(this.yaw, Math.atan2(this.vel.x, this.vel.y), 9, dt);
+    if (h > 0.6 && this.act !== 'attack' && this.act !== 'aim' && this.act !== 'reload' && !(this.mode === 'fight' && this.act === 'block')) this.yaw = dampAngle(this.yaw, Math.atan2(this.vel.x, this.vel.y), 9, dt);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + HALF + RADIUS, z: this.pos.z });
   }
 
@@ -396,7 +557,7 @@ export class Npc implements Fighter {
     if (mid >= 1.6) return;
     const l = free(base + 0.6), r = free(base - 0.6);
     const side = l > r ? 0.6 : -0.6;
-    const k = (1.6 - mid) / 1.6 * 1.5;
+    const k = ((1.6 - mid) / 1.6) * 1.5;
     this.avoid.set(Math.sin(base + side * 2.2) * k, Math.cos(base + side * 2.2) * k);
   }
 
@@ -406,27 +567,58 @@ export class Npc implements Fighter {
     if (!this.alive) return 'ignored';
     const c = this.char, melee = hit.kind === 'light' || hit.kind === 'heavy';
     if (this.act === 'block' && melee && hit.from && Math.abs(angleDiff(Math.atan2(hit.from.pos.x - this.pos.x, hit.from.pos.z - this.pos.z), this.yaw)) < 1.5) {
-      if (hit.kind === 'heavy') { this.stagger(); return 'blocked'; }
-      // A good block is followed by a quick counter.
+      if (hit.kind === 'heavy' || hit.knock) { this.stagger(); return 'blocked'; }
       this.coolT = 0;
       return 'blocked';
     }
     this.hp -= hit.damage;
+    this.hurtAt = this.time;
+    this.lastHitBy = hit.from;
     c.look.flash = 1;
-    if (hit.from && (this.mode === 'idle' || this.mode === 'follow' || this.mode === 'alert')) { this.target = hit.from; this.mode = 'fight'; if (this.squad) this.alarm(this.squad); }
+    if (hit.from && hostile(hit.from.team, this.team) && (this.mode === 'idle' || this.mode === 'follow' || this.mode === 'alert' || this.target !== hit.from)) {
+      // Whoever hurts you becomes the one you fight (the captain especially).
+      if (this.mode !== 'fight' || hit.from === this.s.combat.hero || !this.target?.alive) { this.squad?.release(this); this.target = hit.from; }
+      if (this.mode !== 'fight') { if (this.squad) this.alarm(this.squad); this.mode = 'fight'; }
+    }
     if (this.hp <= 0) { this.die(); return 'hit'; }
-    const windup = this.act === 'attack' && (c.action?.progress ?? 1) < 0.3;
+    if (hit.knock) { this.knockDown(); return 'hit'; }
+    // A blow during the wind-up breaks the attack; any blow costs the next turn (so pressing attack wins fights).
+    const windup = this.act === 'attack' && (c.action?.progress ?? 1) < 0.4;
+    this.coolT = Math.max(this.coolT, 0.7);
     if (hit.kind === 'heavy' || hit.kind === 'blast' || windup) this.stagger();
-    else c.flinch(this.rng.chance(0.5) ? 'hitChest' : 'hitHead', { speed: 1.3 });
+    else if (this.act === 'reload') c.flinch(this.rng.chance(0.5) ? 'hitChest' : 'hitHead', { speed: 1.3, onDone: () => this.resumeReload() });
+    else { if (this.act === 'aim') this.stopAim(); c.flinch(this.rng.chance(0.5) ? 'hitChest' : 'hitHead', { speed: 1.3 }); }
     return 'hit';
+  }
+
+  /** A flinch cut the reload clip short: pick the clip up again (the loading progress itself was kept). */
+  private resumeReload() {
+    const g = this.gun;
+    if (this.act !== 'reload' || !g?.reloading) return;
+    const clip = this.char.template.body.clips.get('pistolReload');
+    this.char.flinch('pistolReload', { speed: (clip?.duration ?? 1.67) / g.stats.reload });
   }
 
   stagger() {
     if (!this.alive) return;
+    if (this.act === 'reload') this.gun?.cancel();
     this.act = 'stagger';
     this.actT = 0;
+    this.glint = null;
     this.char.setUpper(null, { fade: 0.1 });
-    this.char.play('knockback', { speed: 1.25, fade: 0.08, blendOut: 0.3 });
+    this.char.play('knockback', { speed: 1.2, fade: 0.08, blendOut: 0.3 });
+    this.squad?.release(this);
+  }
+
+  /** Knocked off the feet: down for a moment, then up again. */
+  private knockDown() {
+    if (this.act === 'reload') this.gun?.cancel();
+    this.act = 'knocked';
+    this.actT = 0;
+    this.glint = null;
+    this.char.setUpper(null, { fade: 0.1 });
+    this.char.cancelFlinch();
+    this.char.play('death', { speed: 2.2, fade: 0.06, hold: true });
     this.squad?.release(this);
   }
 
@@ -435,9 +627,13 @@ export class Npc implements Fighter {
     this.deadT = 0;
     this.mode = this.team === 'crew' ? 'down' : 'dead';
     this.act = 'none';
+    this.glint = null;
+    this.gun?.cancel();
     this.squad?.release(this);
+    this.squad?.leaveCover(this);
     const c = this.char;
     c.setUpper(null, { fade: 0.1 });
+    c.cancelFlinch();
     c.play('death', { hold: true, fade: 0.1, speed: this.rng.range(0.9, 1.1) });
     // The body no longer blocks the way.
     this.body.setEnabled(false);
@@ -450,8 +646,10 @@ export class Npc implements Fighter {
     const c = this.char;
     c.root.position.lerpVectors(this.prev, this.pos, alpha);
     c.root.rotation.y = dampAngle(c.root.rotation.y, this.yaw, 14, dt);
-    c.speed = this.mode === 'dead' || this.act === 'attack' ? 0 : this.vel.length();
+    c.speed = this.mode === 'dead' || this.act === 'attack' || this.act === 'knocked' ? 0 : this.vel.length();
     c.cameraDistance = camera.position.distanceTo(c.root.position);
+    this.far = c.cameraDistance > 45;
+    c.setShadows(c.cameraDistance < 40);
     c.lookTarget = this.target && this.alive && this.mode !== 'idle' ? _v.copy(this.target.pos).setY(this.target.pos.y + 1.5).clone() : null;
     c.look.flash = damp(c.look.flash, 0, 10, dt);
     c.update(dt);
@@ -460,136 +658,5 @@ export class Npc implements Fighter {
   dispose() {
     this.s.engine.physics.world.removeRigidBody(this.body);
     this.char.dispose();
-  }
-}
-
-/** Everyone on foot who is not the player, and who may attack whom. */
-export class Squad {
-  readonly npcs: Npc[] = [];
-  /** npcs plus the player (for separation). */
-  readonly everyone: Fighter[] = [];
-  leader: Fighter | null = null;
-  onKilled: (n: Npc) => void = () => {};
-  private tokens = new Map<Fighter, Set<Npc>>();
-  private seed = 1;
-
-  constructor(private s: SquadServices) {}
-
-  spawn(center: THREE.Vector3, count: number, kind: NpcKind, level: number) {
-    const out: Npc[] = [];
-    for (let i = 0; i < count; i++) {
-      const a = (i / Math.max(1, count)) * Math.PI * 2 + 0.4, r = count === 1 ? 0 : 1.6 + (i % 3) * 0.9;
-      const p = new THREE.Vector3(center.x + Math.cos(a) * r, 0, center.z + Math.sin(a) * r);
-      if (kind === 'crew' && this.leader) p.set(this.leader.pos.x - 1.5 + i * 3, 0, this.leader.pos.z - 2);
-      p.y = this.s.ground(p.x, p.z);
-      const seed = this.seed++ * 7919 + Math.floor(center.x * 13 + center.z);
-      const n = new Npc(this.s.makeChar(kind, seed), kind, level, p, this.s, seed);
-      n.squad = this;
-      this.s.engine.scene.add(n.char.root);
-      this.s.combat.add(n);
-      this.npcs.push(n);
-      this.everyone.push(n);
-      out.push(n);
-    }
-    return out;
-  }
-
-  /** Removes foes (or everyone). */
-  clear(all = false) {
-    for (let i = this.npcs.length - 1; i >= 0; i--) {
-      const n = this.npcs[i];
-      if (!all && n.team === 'crew') continue;
-      this.release(n);
-      this.s.combat.remove(n);
-      n.char.root.removeFromParent();
-      n.dispose();
-      this.npcs.splice(i, 1);
-      this.everyone.splice(this.everyone.indexOf(n), 1);
-    }
-  }
-
-  /** The first opponent `n` can see (cone, range, line of sight) or hear close by. */
-  spot(n: Npc): Fighter | null {
-    const st = STATS[n.kind];
-    for (const f of this.s.combat.fighters) {
-      if (f.team === n.team || !f.alive) continue;
-      const dx = f.pos.x - n.pos.x, dz = f.pos.z - n.pos.z, d = Math.hypot(dx, dz);
-      if (d > st.sight) continue;
-      if (n.team === 'crew') {
-        // The crew join a fight that has started, or defend the captain; they do not charge a camp on their own.
-        const fighting = f instanceof Npc && (f.mode === 'fight' || f.mode === 'alert');
-        if (fighting || (this.leader && this.leader.pos.distanceTo(f.pos) < 8)) return f;
-        continue;
-      }
-      const inCone = Math.abs(angleDiff(Math.atan2(dx, dz), n.yaw)) < 1.0;
-      if (d < 4 || (inCone && this.sees(n, f))) return f;
-    }
-    return null;
-  }
-
-  private sees(n: Npc, f: Fighter) {
-    _a.set(n.pos.x, n.pos.y + 1.6, n.pos.z);
-    _d.set(f.pos.x - _a.x, f.pos.y + 1.4 - _a.y, f.pos.z - _a.z);
-    const len = _d.length();
-    _d.divideScalar(len);
-    return !this.s.engine.physics.ray(_a.x, _a.y, _a.z, _d.x, _d.y, _d.z, len, (c) => !c.isSensor() && c.parent()?.userData !== 'fighter');
-  }
-
-  nearestFoe(n: Npc, max: number) { return this.s.combat.nearestFoe(n, max); }
-
-  /** A shot or an explosion: everyone within `radius` comes to look. */
-  noise(pos: THREE.Vector3, radius: number, from: Fighter | null) {
-    for (const n of this.npcs) {
-      if (n.mode !== 'idle' || n.pos.distanceTo(pos) > radius || (from && from.team === n.team)) continue;
-      n.target = from;
-      n.alarm(this);
-    }
-  }
-
-  /** Asks for one of the (few) turns to close in on the target. */
-  request(n: Npc) {
-    if (!n.target) return;
-    let set = this.tokens.get(n.target);
-    if (!set) this.tokens.set(n.target, (set = new Set()));
-    if (set.size < TOKENS) { set.add(n); n.hasToken = true; }
-  }
-
-  /** Keeps the token while swinging. */
-  hold(n: Npc) { if (n.team === 'foe' && n.target && !n.hasToken) this.request(n); }
-
-  release(n: Npc) {
-    for (const s of this.tokens.values()) s.delete(n);
-    if (n.team === 'foe') n.hasToken = false;
-  }
-
-  fixed(dt: number) {
-    for (const n of this.npcs) n.fixed(dt, this);
-    // The dead sink into the sand after a while.
-    for (let i = this.npcs.length - 1; i >= 0; i--) {
-      const n = this.npcs[i];
-      if (n.mode === 'dead' && n.deadT > 12) {
-        n.char.root.position.y -= dt * 0.25;
-        if (n.deadT > 16) { this.s.combat.remove(n); n.char.root.removeFromParent(); n.dispose(); this.npcs.splice(i, 1); this.everyone.splice(this.everyone.indexOf(n), 1); }
-      }
-    }
-  }
-
-  update(dt: number, alpha: number) {
-    const cam = this.s.engine.camera;
-    for (const n of this.npcs) {
-      if (n.mode === 'dead' && n.deadT > 12) { n.char.update(dt); continue; }
-      n.update(dt, alpha, cam);
-    }
-  }
-
-  /** The officer leading the fight against the player, for the boss bar. */
-  boss(): Npc | null {
-    let best: Npc | null = null, bd = 30;
-    for (const n of this.npcs) {
-      if (n.kind !== 'officer' || n.mode !== 'fight' || !n.alive || !this.leader) continue;
-      const d = n.pos.distanceTo(this.leader.pos);
-      if (d < bd) { bd = d; best = n; }
-    }
-    return best;
   }
 }

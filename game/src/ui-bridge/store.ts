@@ -11,7 +11,7 @@ import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
 export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
 export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain' | 'treasure';
 export type Ammo = 'round' | 'chain' | 'grape' | 'fire';
-export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel';
+export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel' | 'musket';
 
 export interface MapMarker {
   id: string;
@@ -54,7 +54,13 @@ export interface HudState {
   loading: { progress: number; label: string };
   /** Which device was used last, so prompts show the right keys. */
   device: 'keyboard' | 'gamepad' | 'touch';
-  player: { hp: number; maxHp: number; stamina: number; weapon: Weapon; ammo: number; maxAmmo: number; reloading: boolean; carrying: boolean };
+  player: {
+    hp: number; maxHp: number; stamina: number; weapon: Weapon; ammo: number; maxAmmo: number; reloading: boolean; carrying: boolean;
+    /** Gun loading progress 0..1 (1 = loaded). */
+    reload?: number;
+    /** The loading step under way: 'Powder' | 'Ball' | 'Ramrod' | 'Prime', or null. */
+    reloadStage?: string | null;
+  };
   ship: {
     name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;
     leftReady: number; rightReady: number; ammo: Ammo; crew: number; maxCrew: number; onFire: boolean; anchored: boolean;
@@ -106,6 +112,10 @@ export interface HudState {
   hunt?: { heat: number; label: string } | null;
   /** One-line contextual tutorial hint with the keys to press, e.g. { text: 'Raise the sails', actions: ['sailUp'] }. */
   hint?: { text: string; actions?: Action[] } | null;
+  /** A split-second combat cue shown big near the centre, e.g. { text: 'Dodge!', action: 'dodge' } when a heavy blow winds up. */
+  cue?: { text: string; action: Action } | null;
+  /** Ashore in a battle: how many are still standing on each side (for a small tally). */
+  battle?: { navy: number; rival: number; crew: number } | null;
   /** Cutscene caption (big cinematic title card), e.g. { title: 'Fort Sovereign', sub: 'The Armada’s pride' }. */
   caption?: { title: string; sub?: string } | null;
 }
