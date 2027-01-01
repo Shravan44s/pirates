@@ -1,0 +1,17 @@
+# Pirates shares its hosted Supabase project with Shift-back. The project's settings (auth providers, redirect URLs, email,
+# JWT expiry) belong to Shift-back's repository: NEVER run `supabase config push` from here, it would overwrite them.
+# This file only exists so the Supabase CLI can run a local stack (`supabase start`) with these migrations.
+project_id = "pirates"
+
+[api]
+# The pirates and pirates_private schemas are deliberately NOT exposed: the game reaches them only through the
+# public.pirates_* functions.
+schemas = ["public"]
+max_rows = 100
+
+[auth]
+# Local stack only.
+site_url = "http://localhost:3300"
+additional_redirect_urls = ["http://localhost:3300/auth/callback"]
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
