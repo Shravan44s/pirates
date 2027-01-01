@@ -12,7 +12,7 @@ import * as THREE from 'three/webgpu';
 import { clamp, Rng } from '../core/math';
 import type { AmmoId } from '../story/data';
 import type { Faction } from '../core/types';
-import type { NavalContext, Ship, Side } from './ship';
+import { Ship, type NavalContext, type Side } from './ship';
 import { keepGBuffer } from '../render/shared';
 import type { ShipKit } from './shipModel';
 
@@ -90,7 +90,14 @@ const _s = new THREE.Vector3();
 const _q0 = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 
-export interface HitInfo { target: Ship | ShotTarget; shooter: Shooter; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3; crit: boolean }
+export interface HitInfo {
+  target: Ship; shooter: Shooter; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3; crit: boolean;
+  /** Co-op: the ball's ammo and power, where it struck in the target's own space, and whether it was for show only. */
+  ammo?: AmmoId; power?: number; local?: THREE.Vector3; cosmetic?: boolean;
+}
+
+/** A ball struck a fort (or another non-ship target). */
+export type TargetHitInfo = Omit<HitInfo, 'target'> & { target: ShotTarget };
 
 /** Called for each gun as it goes off (camera kick, HUD). */
 export interface ShotInfo { ship: Ship; pos: THREE.Vector3; dir: THREE.Vector3; chaser: boolean }
@@ -104,6 +111,7 @@ export class Gunnery {
   private readonly tables = new Map<ShipKit, HullTable>();
   private readonly rng = new Rng('gunnery');
   onHit?: (h: HitInfo) => void;
+  onTargetHit?: (h: TargetHitInfo) => void;
   onShot?: (s: ShotInfo) => void;
   /** The ship whose incoming shots whistle past the listener (the player's). */
   listener: Ship | null = null;
@@ -111,6 +119,9 @@ export class Gunnery {
   readonly targets: ShotTarget[] = [];
   private readonly bowPos = new THREE.Vector3();
   private readonly bowDir = new THREE.Vector3();
+  // Co-op hook (game/src/net): every broadside fired, and which balls may really hurt (the rest only show splinters).
+  onFire?: (ship: Ship, side: Side, elevation: number, train: number) => void;
+  canDamage?: (shooter: Ship, target: Ship) => boolean;
 
   constructor(private ctx: NavalContext, private ships: () => readonly Ship[]) {
     const ballMat = new THREE.MeshStandardNodeMaterial({ color: 0x151515, roughness: 0.4, metalness: 0.6 });
@@ -154,6 +165,7 @@ export class Gunnery {
       const a = assist > 0 && this.rng.chance(0.12) ? 0 : assist;
       this.pending.push({ ship, gun: g, t: i ? i * 0.075 + this.rng.next() * 0.04 : 0, elevation, train: tr, ammo: ship.ammo, target, assist: a, aimOff });
     });
+    this.onFire?.(ship, side, elevation, train);
     return true;
   }
 
@@ -309,7 +321,7 @@ export class Gunnery {
           done = true;
           const crit = b.owner.arcade && this.rng.chance(0.15);
           const damage = t.hit(b.pos, b.power * (crit ? 2 : 1), b.owner, crit);
-          this.onHit?.({ target: t, shooter: b.owner, damage, zone: 'hull', point: b.pos.clone(), crit });
+          this.onTargetHit?.({ target: t, shooter: b.owner, damage, zone: 'hull', point: b.pos.clone(), crit });
           break;
         }
       }
@@ -387,11 +399,13 @@ export class Gunnery {
       }
       if (!zone) continue;
       _d.copy(_c).applyQuaternion(s.quaternion).add(c);
+      // Co-op: balls that may not really hurt (another captain's copy) only show splinters.
+      const real = !(b.owner instanceof Ship) || (this.canDamage?.(b.owner, s) ?? true);
       // The player's hits sometimes find the magazine or a gun deck: double damage and a fireball.
-      const crit = b.owner.arcade && zone === 'hull' && this.rng.chance(0.15);
-      const damage = s.hit(_c, _d, b.ammo, b.power * (crit ? 2 : 1), zone, b.owner, crit);
+      const crit = real && b.owner.arcade && zone === 'hull' && this.rng.chance(0.15);
+      const damage = s.hit(_c, _d, real ? b.ammo : 'round', real ? b.power * (crit ? 2 : 1) : 0, zone, b.owner, crit);
       if (crit) this.ctx.vfx.emit('explosion', _d, { scale: 0.7 });
-      this.onHit?.({ target: s, shooter: b.owner, damage, zone, point: _d, crit });
+      this.onHit?.({ target: s, shooter: b.owner, damage, zone, point: _d, crit, ammo: b.ammo, power: b.power, local: _c, cosmetic: !real });
       return true;
     }
     return false;

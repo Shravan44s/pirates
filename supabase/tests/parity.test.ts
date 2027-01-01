@@ -99,11 +99,13 @@ describe('local mode plays by the same rules as the database', () => {
         last_sink_at = last_sink_at - make_interval(secs => $2) where user_id = $1`, [user, seconds]);
       await s.db.query(`update pirates_private.events set at = at - make_interval(secs => $2) where user_id = $1`, [user, seconds]);
     };
-    const same = (a: Answer) => ({ status: a.status, reason: a.reason ?? null, wallet: a.wallet, owned: a.owned, loot: a.loot ?? null, reward: a.reward ?? null, level: a.level ?? null, stats: a.stats ?? null });
+    // Seconds played follow the database's real clock as well as the test's, so on a busy machine they may drift a little.
+    const same = (a: Answer) => ({ status: a.status, reason: a.reason ?? null, wallet: a.wallet, owned: a.owned, loot: a.loot ?? null, reward: a.reward ?? null, level: a.level ?? null, stats: a.stats ? { ...a.stats, playSeconds: 0 } : null });
     const both = async (fn: string, args: Record<string, unknown>, here: () => Answer) => {
       const db = await s.call<Answer>(user, fn, args);
       const lo = here();
       expect(same(db), `${fn} ${JSON.stringify(args)}`).toEqual(same(lo));
+      if (db.stats && lo.stats) expect(Math.abs(db.stats.playSeconds - lo.stats.playSeconds)).toBeLessThanOrEqual(2);
       if (db.run && fn !== 'pirates_start_run') expect(db.run.sites).toEqual(lo.run?.sites);
       return db;
     };

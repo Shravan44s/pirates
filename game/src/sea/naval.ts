@@ -31,7 +31,7 @@ import { Boarding, type BoardingInfo } from './boarding';
 import { Fort } from './fort';
 import { Lookout, type HazardKind } from './lookout';
 import { HitFeedback } from './feedback';
-import { Gunnery, MUZZLE_SPEED, type HitInfo, type ShotInfo } from './gunnery';
+import { Gunnery, MUZZLE_SPEED, type HitInfo, type ShotInfo, type TargetHitInfo } from './gunnery';
 import { LootField } from './loot';
 import { updateShipLighting } from './materials';
 import { Muskets } from './muskets';
@@ -78,6 +78,8 @@ const _c = new THREE.Color();
 const WHITE = new THREE.Color(1, 0.95, 0.85);
 
 export class Naval implements Tickable {
+  /** How the player's ship shows on the map: 'ship' while the captain is ashore (his own marker is the player then). */
+  playerMarker: 'player' | 'ship' = 'player';
   readonly ships: Ship[] = [];
   player: Ship | null = null;
   readonly camera: ShipCamera;
@@ -99,8 +101,6 @@ export class Naval implements Tickable {
   regen = true;
   /** Optional screen effects (the post-processing pipeline). */
   post: { flash(color: THREE.Color | number, amount: number): void } | null = null;
-  /** Map marker kind for the player's ship: the game sets 'ship' while the captain is ashore. */
-  playerMarker: 'player' | 'ship' = 'player';
   /** The enemy the player's guns are laid on (nearest hostile ship or fort in range, kept while it stays valid). */
   lock: Foe | null = null;
 
@@ -151,6 +151,7 @@ export class Naval implements Tickable {
     this.camera.onCinematic = (on) => hud.set({ cinematic: on });
     this.gunnery = new Gunnery(ctx, () => this.ships);
     this.gunnery.onHit = (h) => this.onHitShip(h);
+    this.gunnery.onTargetHit = (h) => this.onHitShip(h);
     this.gunnery.onShot = (s) => this.onShot(s);
     this.loot = new LootField(ctx.engine.scene, ctx.ocean);
     this.muskets = new Muskets(ctx);
@@ -192,10 +193,11 @@ export class Naval implements Tickable {
     return s;
   }
 
-  spawn(cls: ShipClass, faction: Exclude<Faction, 'player'>, pos: THREE.Vector3, heading: number, level = 1) {
+  /** `opts.ai: false` leaves the ship without a captain (co-op: a guest's copy of a ship the host sails). */
+  spawn(cls: ShipClass, faction: Exclude<Faction, 'player'>, pos: THREE.Vector3, heading: number, level = 1, opts: { ai?: boolean } = {}) {
     const s = new Ship(cls, faction, pos, heading, this.ctx, {}, clamp(level, 1, 5));
     this.ships.push(s);
-    this.ais.set(s, new ShipAI(s, pos.clone(), this.ctx, this.gunnery));
+    if (opts.ai !== false) this.ais.set(s, new ShipAI(s, pos.clone(), this.ctx, this.gunnery));
     return s;
   }
 
@@ -324,6 +326,20 @@ export class Naval implements Tickable {
     return s;
   }
 
+  // Co-op hook (game/src/net): other captains' ships, which enemy captains hunt too (each picks the nearest).
+  readonly allies: Ship[] = [];
+
+  private huntTarget(s: Ship, p: Ship | null) {
+    let best = p && p.alive ? p : null;
+    let bd = best ? best.position.distanceToSquared(s.position) : Infinity;
+    for (const a of this.allies) {
+      if (!a.alive) continue;
+      const d = a.position.distanceToSquared(s.position);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
   remove(ship: Ship) {
     const i = this.ships.indexOf(ship);
     if (i >= 0) this.ships.splice(i, 1);
@@ -437,10 +453,11 @@ export class Naval implements Tickable {
       if (this.regen && this.sinceHit > 6 && p.hull < p.maxHull) p.hull = Math.min(p.maxHull, p.hull + p.maxHull * 0.02 * dt);
     }
     for (const s of this.ships) s.fixed(dt);
-    for (const ai of this.ais.values()) {
+    for (const [s, ai] of this.ais) {
       if (ai.leader && ai.leader !== p) ai.leader = p;
       if (ai.leader) ai.focus = this.lock instanceof Ship ? this.lock : null;
-      ai.fixed(dt, p, this.notoriety, this.ships);
+      // Co-op: enemy captains hunt whichever captain is nearest (this.allies are the other players' ships).
+      ai.fixed(dt, this.allies.length && !ai.leader ? this.huntTarget(s, p) : p, this.notoriety, this.ships);
     }
     this.gunnery.fixed(dt);
     for (const f of this.forts) f.fixed(dt, this.ships);
@@ -589,7 +606,7 @@ export class Naval implements Tickable {
     this.camera.kick(s.pos, s.chaser ? 0.6 : 0.35);
   }
 
-  private onHitShip(h: HitInfo) {
+  private onHitShip(h: HitInfo | TargetHitInfo) {
     const p = this.player;
     if (h.target === p && h.damage > 0) {
       this.sinceHit = 0;

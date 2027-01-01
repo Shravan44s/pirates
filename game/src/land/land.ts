@@ -16,7 +16,7 @@ import type { Engine } from '../core/engine';
 import { hud } from '../ui-bridge/store';
 import { loadCharacterAssets, type CharacterAssets } from './assets';
 import { Character, type GroundFn } from './character';
-import { CombatWorld } from './combat';
+import { CombatWorld, type Fighter, type Hit } from './combat';
 import { Dig, type Prompt } from './dig';
 import type { Npc, NpcKind } from './enemies';
 import { GunProps, isLongGun, musketMuzzle } from './guns';
@@ -241,6 +241,27 @@ export class Land implements Tickable {
   get enemies(): readonly Npc[] { return this.squad ? this.squad.npcs.filter((n) => n.team !== 'crew') : []; }
   /** The captain's crew on land. */
   get crew(): readonly Npc[] { return this.squad ? this.squad.npcs.filter((n) => n.team === 'crew') : []; }
+
+  // ---------------------------------------------------------------- co-op hook (game/src/net): fighters driven by the network
+
+  /** Adds a fighter moved by the network (a partner's captain, or a host's enemy seen by a guest) to combat and crowding. */
+  addNetFighter(f: Fighter) {
+    this.need();
+    this.combat.add(f);
+    this.squad.everyone.push(f);
+  }
+
+  removeNetFighter(f: Fighter) {
+    if (!this.assets) return;
+    this.combat.remove(f);
+    const i = this.squad.everyone.indexOf(f);
+    if (i >= 0) this.squad.everyone.splice(i, 1);
+  }
+
+  /** Applies a hit that arrived over the network, with the usual sparks, sounds and hit-stop. */
+  resolveHit(from: Fighter | null, target: Fighter, hit: Hit) {
+    return this.combat.resolve(from, target, hit);
+  }
 
   /** Hands the camera to someone else (the ship, a cutscene) while the player stays in the world. */
   setCameraActive(on: boolean) {

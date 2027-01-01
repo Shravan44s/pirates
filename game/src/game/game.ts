@@ -75,7 +75,20 @@ export class Game implements Tickable {
     naval.onPlayerSunk = () => this.die('Your ship went down with all hands.');
     naval.onPlayerDamaged = (a) => { this.w.post.damage(clamp(a / 40, 0.15, 1)); this.combatT = 20; };
     land.onPlayerDeath = () => this.die('Cut down on the sand.');
-    land.onEnemyKilled = () => { this.p.stats.kills++; this.gainXp(XP.kill); if (this.p.active) this.p.active.killed++; this.checkOp(); };
+    land.onEnemyKilled = (kind) => {
+      if (kind === 'crew') return;
+      this.p.stats.kills++;
+      this.gainXp(XP.kill);
+      // An assault counts the defenders it asked for: Armada men, or rivals when the guards are pirates.
+      const g = this.op?.guards;
+      if (this.p.active && (!g || (g.kind === 'pirate') === (kind === 'rival'))) this.p.active.killed++;
+      this.checkOp();
+    };
+    land.onHazard = (h) => {
+      const hz = { kind: 'trap' as const, text: h.text };
+      hud.set({ hazard: hz });
+      this.later(4, () => { if (hud.get().hazard === hz) hud.set({ hazard: null }); });
+    };
     land.onChestOpened = (siteId) => void this.onChest(siteId);
     engine.input.onDeviceChange = (d) => hud.set({ device: d });
 
@@ -149,6 +162,7 @@ export class Game implements Tickable {
     this.mode = m;
     hud.set({ mode: m === 'title' ? 'title' : m === 'dead' ? 'dead' : m });
     if (m !== 'title') this.pushProgress();
+    this.w.naval.playerMarker = m === 'land' ? 'ship' : 'player';
     const { audio } = this.w;
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
@@ -193,11 +207,18 @@ export class Game implements Tickable {
       const pos = landing.pos.clone().addScaledVector(landing.inland, 4);
       const yaw = Math.atan2(landing.inland.x, landing.inland.z);
       const up = hud.get().owned?.upgrades;
-      land.spawnPlayer(pos, yaw, { variant: 'captain', seed: this.p.captain, upgrades: { blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0 } });
-      land.spawnCrew(2, 1 + Math.floor((up?.crew ?? 0) / 2));
+      land.spawnPlayer(pos, yaw, { variant: 'captain', seed: this.p.captain, upgrades: {
+        blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0,
+        musket: up?.musket ?? 0, blunderbuss: up?.blunderbuss ?? 0, grenades: up?.grenades ?? 0,
+      } });
+      if (!island.port) land.placeTraps(island, `${island.id}:${this.p.day}`, 2 + Math.floor(island.danger / 2));
       land.setCameraActive(true);
       this.landing = { island, pos: landing.pos.clone(), inland: landing.inland.clone() };
       this.guardsSpawned = false;
+      // There is always a fight going on ashore: the operation's defenders, or Armada men and rivals at each other's throats.
+      const opHere = this.op && this.op.island === island.id ? this.op : null;
+      if (!island.port) { this.startBattle(island, opHere); this.guardsSpawned = true; }
+      else land.spawnCrew(2, 1 + Math.floor((up?.crew ?? 0) / 2));
       this.p.island = island.id;
       this.setMode('land');
       hud.toast(`Ashore on ${island.name}`, 'info');
@@ -463,34 +484,35 @@ export class Game implements Tickable {
     }
     if (!this.guardsSpawned && op.guards && this.mode === 'land' && this.landing?.island.id === isl.id) {
       this.guardsSpawned = true;
-      const camps = isl.camps.length ? isl.camps : [isl.center];
-      const per = Math.max(1, Math.ceil(op.guards.count / camps.length));
-      let left = op.guards.count;
-      for (const c of camps) {
-        if (left <= 0) break;
-        const n = Math.min(per, left);
-        left -= n;
-        const kind = op.guards.kind === 'pirate' ? 'rival' : op.guards.kind;
-        this.w.land.spawnEnemies(c, n, kind, op.guards.level);
-      }
+      this.w.land.clearEnemies();
+      this.startBattle(isl, op);
     }
     // Dig: arm the nearest site of this operation while ashore on its island.
-    if (this.mode === 'land' && this.landing?.island.id === isl.id && this.w.land.dig.phase === 'none') {
-      const site = this.nearestDig(isl);
-      if (site) this.w.land.dig.begin(site);
+    // Treasure: hand the player a map of the nearest chest of this operation; searching and digging it is land.hunt's job.
+    const land = this.w.land;
+    if (this.mode === 'land' && this.landing?.island.id === isl.id && land.dig.phase === 'none' && !land.hunt.active) {
+      const site = this.nearestDigAny(isl);
+      if (site) land.hunt.start({ site, island: isl, title: op.kind === 'boss' ? 'The Drowned Crown' : op.title });
     }
   }
 
-  private nearestDig(isl: IslandInfo): DigSite | null {
-    const p = this.w.land.player?.pos;
-    if (!p) return null;
-    let best: DigSite | null = null, bd = 60;
-    for (const s of isl.digSites) {
-      if (!this.digMap.has(s.id)) continue;
-      const d = Math.hypot(s.pos.x - p.x, s.pos.z - p.z);
-      if (d < bd) { bd = d; best = s; }
-    }
-    return best;
+  /**
+   * Starts the fighting on an island: one battle at the camp nearest the landing, and on dangerous islands a second one
+   * further inland. With an operation, its guards make up the Armada (or rival) line.
+   */
+  private startBattle(isl: IslandInfo, op: OpDef | null) {
+    const land = this.w.land, at = this.landing?.pos ?? isl.center, lvl = isl.danger;
+    const camps = (isl.camps.length ? isl.camps : [isl.center]).slice()
+      .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+    const near = camps[0] && Math.hypot(camps[0].x - at.x, camps[0].z - at.z) < 140 ? camps[0].clone()
+      : at.clone().addScaledVector(this.landing?.inland ?? new THREE.Vector3(0, 0, 1), 40);
+    const g = op?.guards, up = hud.get().owned?.upgrades, crew = Math.min(4, 2 + Math.floor((up?.crew ?? 0) / 2));
+    if (g && g.kind === 'pirate') land.startSkirmish(near, { rivals: Math.min(6, g.count), marines: Math.min(4, 2 + lvl), crew, level: g.level });
+    else if (g) land.startSkirmish(near, { marines: Math.min(8, g.count), officer: g.kind === 'officer' || g.count >= 4, rivals: 2 + Math.floor(lvl / 2), crew, level: g.level });
+    else land.startSkirmish(near, { marines: Math.min(8, 2 + lvl), rivals: Math.min(6, 2 + Math.floor(lvl / 2)), crew, level: lvl });
+    const far = camps.find((c) => Math.hypot(c.x - near.x, c.z - near.z) > 70);
+    if (far && lvl >= 2) land.startSkirmish(far.clone(), { marines: 2 + Math.floor(lvl / 2), rivals: 2 + Math.floor(lvl / 2), crew: 0, level: lvl, cover: false });
+    this.combatT = 20;
   }
 
   private async onChest(siteId: string) {
@@ -711,8 +733,9 @@ export class Game implements Tickable {
     // Point at the nearest dig site when ashore, else the island.
     let tx = isl?.center.x, tz = isl?.center.z;
     if (this.mode === 'land' && isl) {
-      const s = this.nearestDigAny(isl);
-      if (s) { tx = s.pos.x; tz = s.pos.z; detail += ` · ${s.clue}`; }
+      // Point at the map's search circle, never at the chest itself: finding it is the game.
+      const m = hud.get().treasureMap;
+      if (m && !m.found) { tx = m.x; tz = m.z; detail += ` · ${m.clue}`; }
     }
     hud.set({ objective: { title: op.title, detail, x: tx, z: tz } });
   }
@@ -781,7 +804,8 @@ export class Game implements Tickable {
     if (this.mode === 'land' && land.player) {
       mine.push({ id: `${MARK}me`, kind: 'player', x: land.player.pos.x, z: land.player.pos.z, heading: land.player.yaw });
       const isl = this.landing?.island;
-      if (isl) for (const s of isl.digSites) if (this.digMap.has(s.id)) mine.push({ id: `${MARK}dig:${s.id}`, kind: 'dig', x: s.pos.x, z: s.pos.z });
+      const m = hud.get().treasureMap;
+      if (isl && m && !m.found) mine.push({ id: `${MARK}dig:map`, kind: 'dig', x: m.x, z: m.z });
     }
     const others = hud.get().markers.filter((m) => !m.id.startsWith(MARK) && !(this.mode === 'land' && m.kind === 'player'));
     hud.set({
