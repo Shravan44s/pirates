@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { hud, type HudState } from '@game/ui-bridge/store';
-import { MOCK_MENUS, MOCK_MODES, mockFadeTo } from './mock';
+import { MOCK_MENUS, MOCK_MODES, celebrate, mockFadeTo } from './mock';
 import { useHud } from './useHud';
 
 /** Mock mode only: switch modes, menus and the input device to check every screen. Hidden with &bar=0. */
@@ -35,6 +35,9 @@ export function DevToolbar() {
             <button className={chip(false)} onClick={() => hud.toast('+400 gold: Gold bar', 'loot')}>loot</button>
             <button className={chip(false)} onClick={() => hud.toast('Armada brig sighted', 'warn')}>warn</button>
             <button className={chip(false)} onClick={() => hud.patch('ship', { hull: Math.max(0, hud.get().ship.hull - 25) })}>hit</button>
+            <button className={chip(false)} onClick={() => celebrate('rank')}>rank up</button>
+            <button className={chip(false)} onClick={() => celebrate('chapter')}>chapter</button>
+            <button className={chip(false)} onClick={() => hud.set({ hazard: hud.get().hazard ? null : { kind: 'escape', text: 'Get to your boat', timer: 60 } })}>hazard</button>
             <button className="ml-auto rounded-full px-2.5 py-1 text-[11px] text-parchment/60" onClick={() => setOpen(false)}>close</button>
           </div>
         </motion.div>

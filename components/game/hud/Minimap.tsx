@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { ISLANDS } from '@game/story/data';
 import { hudStore, type HudState, type MapMarker } from '@game/ui-bridge/store';
 import { BIOME_TINT, coastline, traceSmooth } from '../mapGeo';
+import { waypointOf } from '../useHud';
 
 const COAST = ISLANDS.map((i) => ({ i, pts: coastline(i, 28) }));
 
@@ -128,7 +129,8 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
       ctx.restore();
       // markers, drawn upright in screen space
       const cos = Math.cos(rot), sin = Math.sin(rot);
-      for (const m of s.markers) {
+      const way = waypointOf(s);
+      for (const m of way ? [...s.markers, { id: 'waypoint', kind: 'objective' as const, x: way.x, z: way.z }] : s.markers) {
         if (m.kind === 'island') continue;
         const dx = (m.x - me.x) * scale, dy = -(m.z - me.z) * scale;
         let x = dx * cos - dy * sin, y = dx * sin + dy * cos;

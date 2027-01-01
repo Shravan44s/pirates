@@ -12,9 +12,10 @@ import { OperationsMenu } from './menus/Operations';
 import { CaptainMenu, PauseMenu, SettingsMenu } from './menus/Pause';
 import { CinemaLayer, DeadScreen, GuideOverlay, LoadingScreen, TitleScreen } from './menus/Screens';
 import { ShipyardMenu } from './menus/Shipyard';
+import { BoardMenu, QuestsMenu, TreasureMapMenu } from './menus/Quests';
 import { DevToolbar, MockBackdrop } from './DevToolbar';
 import { initSettings } from './settings';
-import { useHud } from './useHud';
+import { openMenu, resume, useHud } from './useHud';
 
 /**
  * The game page: the engine's canvas, and the whole interface over it (HUD, menus, touch controls, full screen).
@@ -87,6 +88,31 @@ export default function GameShell() {
     };
   }, []);
 
+  // Ashore with a treasure map, the map key opens the treasure map first (the sea chart is one button away).
+  const prevMenu = useRef(menu);
+  useEffect(() => {
+    const from = prevMenu.current;
+    prevMenu.current = menu;
+    const s = hud.get();
+    if (menu === 'map' && from === null && s.mode === 'land' && s.treasureMap && !s.treasureMap.found) hud.set({ menu: 'treasure' });
+  }, [menu]);
+
+  // J opens and closes the quest log; M closes the treasure map. The game itself does not know these screens' keys.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat || e.target instanceof HTMLInputElement) return;
+      const s = hud.get();
+      const live = s.mode === 'sea' || s.mode === 'land' || s.mode === 'port' || s.mode === 'boarding';
+      if (e.code === 'KeyJ' && live && (s.menu === null || s.menu === 'quests')) {
+        if (s.menu) resume();
+        else openMenu('quests');
+      }
+      if (e.code === 'KeyM' && s.menu === 'treasure') resume();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+
   const playing = mode === 'sea' || mode === 'land' || mode === 'boarding' || mode === 'port' || mode === 'cutscene';
 
   return (
@@ -109,6 +135,9 @@ export default function GameShell() {
         {menu === 'shipyard' && <ShipyardMenu key="shipyard" />}
         {menu === 'operations' && <OperationsMenu key="operations" />}
         {menu === 'captain' && <CaptainMenu key="captain" />}
+        {menu === 'quests' && <QuestsMenu key="quests" />}
+        {menu === 'board' && <BoardMenu key="board" />}
+        {menu === 'treasure' && <TreasureMapMenu key="treasure" />}
       </AnimatePresence>
       <AnimatePresence>
         {guide && <GuideOverlay key="guide" initial={device} onClose={() => setGuide(false)} />}
