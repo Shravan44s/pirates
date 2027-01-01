@@ -91,7 +91,7 @@ export function DeviceTabs({ device, onChange, className }: { device: Device; on
 /** The four steps as cards: used on the landing page and on the game's title screen (`dense`). */
 export function QuickSteps({ device, dense = false }: { device: Device; dense?: boolean }) {
   return (
-    <ol className={`grid ${dense ? 'grid-cols-2 gap-2.5 short:grid-cols-4' : 'gap-px overflow-hidden rounded-lg bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-4'}`}>
+    <ol className={`grid ${dense ? 'grid-cols-2 gap-2.5 short:gap-1.5' : 'gap-px overflow-hidden rounded-lg bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-4'}`}>
       {QUICK.map((s) => (
         <li key={s.n} className={dense ? 'rounded-lg bg-black/35 p-3 ring-1 ring-white/[0.08] short:p-2.5' : 'bg-ink p-6 sm:p-8'}>
           <p className={`engraved-label flex items-baseline gap-3 text-gold-bright ${dense ? 'text-[11px]' : 'text-[13px]'}`}>
