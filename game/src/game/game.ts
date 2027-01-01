@@ -165,7 +165,13 @@ export class Game implements Tickable {
     land.setCameraActive(false);
     naval.camera.enable();
     naval.setControlsEnabled(true);
-    if (naval.player) naval.player.anchored = false;
+    const s = naval.player;
+    if (s) {
+      s.anchored = false;
+      // Get under way at once, unless she lies off a beach (the player probably wants to go ashore).
+      const nearLanding = this.w.islands.list.some((i) => i.landings.some((l) => Math.hypot(l.pos.x - s.position.x, l.pos.z - s.position.z) < ASHORE_RANGE));
+      if (!nearLanding) s.sailLevel = Math.max(s.sailLevel, 2) as 2 | 3;
+    }
     this.landing = null;
     this.setMode('sea');
   }
@@ -286,12 +292,13 @@ export class Game implements Tickable {
     return s;
   }
 
-  /** Where a new game starts: at anchor off the first landing of Gull's Rest, bow towards the beach. */
+  /** Where a new game starts: at anchor off the first landing of Gull's Rest. */
   private startSpot(): Progress['ship'] {
     const isl = this.w.islands.list.find((i) => i.id === 'gulls-rest') ?? this.w.islands.list[0];
     const l = isl.landings[0];
     const a = isl.anchorages[0] ?? l.pos.clone().addScaledVector(l.inland, -120);
-    return { x: a.x, z: a.z, heading: Math.atan2(l.pos.x - a.x, l.pos.z - a.z), cls: 'sloop' };
+    // Bow out to sea, so raising sail never runs her onto the beach.
+    return { x: a.x, z: a.z, heading: Math.atan2(a.x - isl.center.x, a.z - isl.center.z), cls: 'sloop' };
   }
 
   private placeShip(pos: THREE.Vector3, heading: number) {

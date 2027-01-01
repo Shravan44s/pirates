@@ -43,6 +43,7 @@ export interface FleetSettings {
 const MARKER = 'naval:';
 const AMMO_ORDER: AmmoId[] = ['round', 'chain', 'grape', 'fire'];
 const _v = new THREE.Vector3();
+const _fp = new THREE.Vector3();
 const _c = new THREE.Color();
 
 export class Naval implements Tickable {
@@ -130,6 +131,33 @@ export class Naval implements Tickable {
     return ok;
   }
 
+  /** The nearest enemy within gun range of the player, and on which side it lies. */
+  private nearestFoe(p: Ship): { ship: Ship; side: Side; dist: number } | null {
+    let best: { ship: Ship; side: Side; dist: number } | null = null;
+    const port = _fp.set(1, 0, 0).applyQuaternion(p.quaternion);
+    for (const s of this.ships) {
+      if (s === p || !s.alive || s.surrendered || s.faction === 'player') continue;
+      const dx = s.position.x - p.position.x, dz = s.position.z - p.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 420 || (best && dist >= best.dist)) continue;
+      best = { ship: s, side: dx * port.x + dz * port.z > 0 ? 'left' : 'right', dist };
+    }
+    return best;
+  }
+
+  /** The side of the ship the camera is looking towards. */
+  private lookSide(p: Ship): Side {
+    const port = _fp.set(1, 0, 0).applyQuaternion(p.quaternion);
+    const y = this.camera.yaw;
+    return Math.sin(y) * port.x + Math.cos(y) * port.z > 0 ? 'left' : 'right';
+  }
+
+  private fireAuto(p: Ship, side: Side) {
+    const foe = this.nearestFoe(p);
+    const elev = foe && foe.side === side ? this.gunnery.elevationFor(foe.dist, 1, p.ammo) ?? undefined : undefined;
+    this.fire(p, side, elev);
+  }
+
   /** The AI state of a ship (debug, HUD). */
   aiState(ship: Ship) { return this.ais.get(ship)?.state ?? null; }
 
@@ -188,15 +216,13 @@ export class Naval implements Tickable {
       p.ammo = owned[(owned.indexOf(p.ammo) + 1) % owned.length] ?? 'round';
       hud.toast(AMMO[p.ammo].name, 'info', 1500);
     }
-    // Hold to aim a side, release to fire.
-    for (const side of ['left', 'right'] as Side[]) {
-      const act = side === 'left' ? 'fireLeft' : 'fireRight';
-      if (input.consume(act)) this.aiming = side;
-      if (this.aiming === side && !input.down(act)) {
-        this.fire(p, side);
-        this.aiming = null;
-      }
-    }
+    // Easy gunnery: Q / E (or the touch cannons) fire that side at once; the click fires whichever side has the nearest
+    // enemy. The guns lay themselves on the nearest enemy on that side; with none, they follow the camera's pitch.
+    // Holding the right mouse button shows the arc of the side the camera looks at.
+    if (input.consume('fireLeft')) this.fireAuto(p, 'left');
+    if (input.consume('fireRight')) this.fireAuto(p, 'right');
+    if (input.consume('fire')) this.fireAuto(p, this.nearestFoe(p)?.side ?? this.lookSide(p));
+    this.aiming = input.down('aim') ? this.lookSide(p) : null;
     if (this.boardable && input.consume('board')) {
       const b = this.boardable;
       b.boarded = true;

@@ -205,7 +205,7 @@ export class Player implements Fighter {
     const m = input.axis.move;
     this.camera.forward(_f);
     const rx = -_f.z, rz = _f.x;
-    const mx = _f.x * m.y - rx * m.x, mz = _f.z * m.y - rz * m.x;
+    const mx = _f.x * m.y + rx * m.x, mz = _f.z * m.y + rz * m.x;
     const amount = Math.min(1, Math.hypot(m.x, m.y));
     let speed = 0;
     if (this.state === 'roll') {
@@ -387,7 +387,7 @@ export class Player implements Fighter {
     const c = this.char, m = this.engine.input.axis.move;
     this.camera.forward(_f);
     const rx = -_f.z, rz = _f.x;
-    if (m.lengthSq() > 0.01) this.rollDir.set(_f.x * m.y - rx * m.x, 0, _f.z * m.y - rz * m.x).normalize();
+    if (m.lengthSq() > 0.01) this.rollDir.set(_f.x * m.y + rx * m.x, 0, _f.z * m.y + rz * m.x).normalize();
     else this.rollDir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     this.yaw = Math.atan2(this.rollDir.x, this.rollDir.z);
     this.stamina -= 0.25;

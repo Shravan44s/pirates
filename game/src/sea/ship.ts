@@ -229,15 +229,17 @@ export class Ship {
     const fl = Math.hypot(fx, fz) || 1;
     const cosOff = clamp(-(fx * wd.x + fz * wd.y) / fl, -1, 1);
     const offDeg = (Math.acos(cosOff) * 180) / Math.PI;
-    const eff = sailEfficiency(offDeg);
+    // The player's ship sails arcade-style: always some drive (no stalling head to wind), faster and quicker to respond.
+    const arcade = this.faction === 'player';
+    const eff = arcade ? 0.8 + 0.2 * sailEfficiency(offDeg) : sailEfficiency(offDeg);
     const intactShare = 1 - this.fallen.filter(Boolean).length / Math.max(1, d.masts.length) * 0.8;
     const power = (this.sailSet / 3) * (0.3 + 0.7 * this.sails) * intactShare;
-    const windF = Math.pow(clamp(ws / 9, 0.35, 1.6), 0.7);
-    const vmax = this.spec.speed * this.speedMul;
+    const windF = arcade ? 1.15 : Math.pow(clamp(ws / 9, 0.35, 1.6), 0.7);
+    const vmax = this.spec.speed * this.speedMul * (arcade ? 1.5 : 1);
     const vT = vmax * windF * eff * Math.pow(power, 0.6);
     const cf = 1.1 / (vmax * vmax);
     const drag = cf * vf * Math.abs(vf) + 0.04 * vf;
-    let ax = 0, az = cf * vT * vT + 0.04 * vT - drag;
+    let ax = 0, az = (cf * vT * vT + 0.04 * vT - drag) * (arcade ? 3 : 1);
     if (this.anchored) az -= vf * 1.6;
     // Lateral resistance of the keel (and leeway from the wind).
     const portX = _r.set(1, 0, 0).applyQuaternion(_q);
@@ -260,8 +262,8 @@ export class Ship {
     // Rudder: a yaw-rate servo, stronger with speed (and a little from the wind when stopped).
     this.rudderPos = damp(this.rudderPos, this.controlsEnabled || this.faction !== 'player' ? this.rudder : 0, 3, dt);
     // Steerage comes with way on; when stopped the crew can still box her head round by backing sails (slowly).
-    const speedF = vf < -0.5 ? -clamp(-vf / 3.5, 0.1, 1) : clamp(vf / 3.5, 0.3, 1);
-    const turnMax = 0.2 * this.spec.turn * this.turnMul * (this.anchored ? 0.2 : 1) * (this.aground ? 0.3 : 1);
+    const speedF = vf < -0.5 ? -clamp(-vf / 3.5, 0.1, 1) : clamp(vf / 3.5, arcade ? 0.6 : 0.3, 1);
+    const turnMax = (arcade ? 0.5 + 0.15 * this.spec.turn : 0.2 * this.spec.turn) * this.turnMul * (this.anchored ? 0.2 : 1) * (this.aground ? 0.3 : 1);
     const wYaw = -this.rudderPos * turnMax * speedF;
     _w.set(av.x, av.y, av.z).applyQuaternion(_qi);
     const yawT = (wYaw - _w.y) * this.inertia.y * 1.4 * sub;
