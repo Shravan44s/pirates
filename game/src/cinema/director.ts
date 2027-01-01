@@ -48,6 +48,8 @@ export interface Shot {
   frame?: ShotFrame;
   /** Camera keys (in the frame), spread over the shot and joined by a smooth spline. A function is called when the shot starts. */
   cam: Keys;
+  /** Camera position (in the frame) as a function of shot time, instead of keys: loops, procedural moves. */
+  camAt?: (t: number, out: THREE.Vector3) => THREE.Vector3;
   /** Look-at keys (in the frame). Ignored when `target` is set. */
   look?: Keys;
   /** Look at this (world) instead, plus `targetOffset` (world metres). */
@@ -355,7 +357,7 @@ export class Director implements Tickable {
     s.tick?.(l.t, dt);
 
     // camera
-    this.toWorld(s, l.path.at(e, _p));
+    this.toWorld(s, s.camAt ? s.camAt(l.t, _p) : l.path.at(e, _p));
     if (this.o.floor) _p.y = Math.max(_p.y, this.o.floor(_p.x, _p.z) + 0.6);
     this.aim(l, s, e, _l);
     // Damp the aim relative to the frame's origin, so a target riding the same ship never lags behind it.

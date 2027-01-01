@@ -2,8 +2,8 @@
  * Cinematics bench: the whole world (as boot.ts builds it) plus the camera director.
  *   ?shot=intro|arrival|chest|sink|boss|victory   plays that sequence (loops it with ?loop=1)
  *   ?island=<id>                                   for arrival (default ashfall)
- *   ?still=<name>                                  stages a website still (see cinema/media.ts)
- *   ?hero=1                                        the hero loop (see cinema/media.ts); __bench.capture drives it frame by frame
+ *   ?still=hero|sea|land|treasure|port|characters  stages a website still (cinema/media.ts)
+ *   ?hero=1[&fps=30]                               the hero loop; __bench.capture.start() / step() drive it frame by frame
  *   ?cam=x,y,z&look=x,y,z&hour=&weather=&fov=      scout a camera position
  *   ?overlay=0                                     hides the preview letterbox, captions and subtitles
  */
@@ -27,6 +27,7 @@ import { arrivalShot, bossIntro, chestShot, sinkShot, victoryShot } from '@game/
 import { loadCharacterAssets } from '@game/land/assets';
 import { Chest } from '@game/land/chest';
 import { createCrewFigure } from '@game/land/crew';
+import { HERO_LOOP, STILLS, heroLoop } from '@game/cinema/media';
 
 const vec = (s: string | null) => (s ? new THREE.Vector3(...s.split(',').map(Number)) : null);
 
@@ -157,6 +158,30 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
     },
   };
 
+  // Website media: a staged still, or the hero loop with a frame-by-frame capture handle for tools/render-media.mjs.
+  const stillName = params.get('still');
+  if (stillName) {
+    const make = STILLS[stillName];
+    if (!make) throw new Error(`no still ${stillName}; have ${Object.keys(STILLS).join(', ')}`);
+    await make(w);
+  }
+  let capture: { fps: number; seconds: number; tail: number; start(): void; step(): void } | null = null;
+  if (params.get('hero') === '1') {
+    await heroLoop(w);
+    const fps = Number(params.get('fps') ?? 30);
+    capture = {
+      fps, ...HERO_LOOP,
+      /** Stop the real-time loop: from here on the page only moves when step() is called. */
+      start: () => engine.stop(),
+      /** One video frame: fixed steps at 60 Hz with a visual update after each, then one render. */
+      step: () => {
+        const n = Math.round(60 / fps);
+        for (let i = 0; i < n; i++) engine.simulate(1 / 60);
+        engine.renderFn();
+      },
+    };
+  }
+
   const shot = params.get('shot');
   const log: string[] = [];
   const play = async (name: string) => {
@@ -175,7 +200,7 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
     const go = async () => { do await play(shot); while (params.get('loop') === '1'); };
     void go();
   }
-  return { w, cinema, play, log, director, sloop: () => sloop, current: () => director.current, intro: () => introSequence(w, { ship: sloop }) };
+  return { w, cinema, capture, play, log, director, sloop: () => sloop, current: () => director.current, intro: () => introSequence(w, { ship: sloop }) };
 }
 
 /** A stand-in for the website's letterbox, title card and subtitles, so shots can be reviewed in the bench. */
