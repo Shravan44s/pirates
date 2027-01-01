@@ -15,6 +15,7 @@ import type { AudioAPI, EnvironmentAPI, Faction, IslandsAPI, OceanAPI, VfxAPI, V
 import { angleDiff, clamp, damp, Rng } from '../core/math';
 import { AMMO, SHIPS, type AmmoId, type ShipClass, type ShipSpec, type UpgradeTrack } from '../story/data';
 import { ShipModel } from './shipModel';
+import type { Shooter } from './gunnery';
 
 export interface NavalContext {
   engine: Engine;
@@ -66,13 +67,31 @@ export class Ship {
   maxCrew: number;
   crew: number;
   ammo: AmmoId = 'round';
-  /** Seconds until each broadside is loaded again. */
-  reload = { left: 0, right: 0 };
+  /** Seconds until each broadside (and the bow chasers) is loaded again. */
+  reload = { left: 0, right: 0, bow: 0 };
   /** Seconds a full reload takes at full crew. */
   baseReload: number;
   damageMul = 1;
+  /** Multiplies all damage this ship takes (the player's side takes less: the game should be easy to win). */
+  damageTakenMul = 1;
   speedMul = 1;
   turnMul = 1;
+  /** Arcade handling (the player's own ship): always some drive, much quicker to respond, heels hard in turns. */
+  arcade = false;
+  /** Never caught in irons (the player's allies: they must keep up whatever the wind). */
+  allWeather = false;
+  /** Arcade throttle 0..1 (hold W / S); the sails follow it. */
+  throttle = 0;
+  /** A rival pirate in someone else's fight leaves the player alone until the player's side hits it. */
+  truce = false;
+  /** Hull damage dealt to this ship by the player's side (prize money should only go to ships the player fought). */
+  playerCredit = 0;
+  /** The last ship (or fort) that hit this one. */
+  lastAttacker: Shooter | null = null;
+  /** Crew morale (the figurehead upgrade: +8% a level): faster repairs and fire-fighting; enemies strike sooner. */
+  morale = 1;
+  /** A named rival captain (bigger, faster, smarter; shown with a name tag and the boss bar). */
+  boss = false;
 
   // Controls.
   rudder = 0;
@@ -104,6 +123,8 @@ export class Ship {
   private readonly rollStiff: number;
   private readonly inertia: THREE.Vector3;
   private readonly rng: Rng;
+  /** Smoothed roll (rad, + = heeled to starboard) for the camera and the HUD. */
+  roll = 0;
   private fallen = [false, false, false];
   private fallT = [0, 0, 0];
   private scrapeT = 0;
@@ -126,6 +147,7 @@ export class Ship {
     this.maxHull = this.hull = Math.round(this.spec.hull * (1 + 0.15 * u('hull')) * lvlMul);
     this.maxCrew = this.crew = Math.round(this.spec.crew * (1 + 0.2 * u('crew')));
     this.speedMul = 1 + 0.05 * u('sails');
+    this.morale = 1 + 0.08 * u('figurehead');
     this.turnMul = 1 + 0.08 * u('sails');
     this.damageMul = (1 + 0.1 * u('cannons')) * (faction === 'player' ? 1 : 0.55 + level * 0.12);
     this.baseReload = (4.8 + this.spec.gunsPerSide * 0.12) * Math.pow(0.9, u('cannons')) * (faction === 'player' ? 1 : 1.25 - level * 0.06);
@@ -171,6 +193,9 @@ export class Ship {
   get position() { return this.curPos; }
   get quaternion() { return this.curQuat; }
   get crewFrac() { return this.crew / this.maxCrew; }
+  /** For aim assist: hits spread along the hull, aimed at the wale. */
+  get aimLength() { return this.design.L; }
+  get aimHeight() { return this.model.kit.shape.deckY(0) * 0.55; }
   get reloadTime() { return this.baseReload * (1 + (1 - this.crewFrac) * 1.6); }
   /** Gun indices for a side (left = port, right = starboard). */
   guns(side: Side) { return this.sideGuns[side]; }
@@ -220,8 +245,8 @@ export class Ship {
     this.heading = Math.atan2(fwd.x, fwd.z);
 
     // Sails: animate the set towards the ordered level (crew speed).
-    const want = this.surrendered || this.sinking ? 0 : this.sailLevel;
-    this.sailSet = damp(this.sailSet, want, 0.9 + this.crewFrac * 0.6, dt);
+    const want = this.surrendered || this.sinking ? 0 : this.arcade ? this.throttle * 3 : this.sailLevel;
+    this.sailSet = damp(this.sailSet, want, this.arcade ? 4 : 0.9 + this.crewFrac * 0.6, dt);
 
     // Wind thrust from the point of sail.
     const wd = env.windDir, ws = env.windSpeed;
@@ -230,17 +255,20 @@ export class Ship {
     const cosOff = clamp(-(fx * wd.x + fz * wd.y) / fl, -1, 1);
     const offDeg = (Math.acos(cosOff) * 180) / Math.PI;
     // The player's ship sails arcade-style: always some drive (no stalling head to wind), faster and quicker to respond.
-    const arcade = this.faction === 'player';
-    const eff = arcade ? 0.8 + 0.2 * sailEfficiency(offDeg) : sailEfficiency(offDeg);
+    const arcade = this.arcade;
+    const eff = arcade ? 0.8 + 0.2 * sailEfficiency(offDeg) : this.allWeather ? 0.65 + 0.35 * sailEfficiency(offDeg) : sailEfficiency(offDeg);
     const intactShare = 1 - this.fallen.filter(Boolean).length / Math.max(1, d.masts.length) * 0.8;
     const power = (this.sailSet / 3) * (0.3 + 0.7 * this.sails) * intactShare;
     const windF = arcade ? 1.15 : Math.pow(clamp(ws / 9, 0.35, 1.6), 0.7);
     const vmax = this.spec.speed * this.speedMul * (arcade ? 1.5 : 1);
-    const vT = vmax * windF * eff * Math.pow(power, 0.6);
+    const vT = vmax * windF * eff * Math.pow(power, arcade ? 0.8 : 0.6);
     const cf = 1.1 / (vmax * vmax);
     const drag = cf * vf * Math.abs(vf) + 0.04 * vf;
-    let ax = 0, az = (cf * vT * vT + 0.04 * vT - drag) * (arcade ? 3 : 1);
+    // Arcade: hard acceleration, and dropping the sails brakes hard too (S stops her in a few seconds).
+    let ax = 0, az = (cf * vT * vT + 0.04 * vT - drag) * (arcade ? (vf > vT ? 2 : 3.5) : 1);
     if (this.anchored) az -= vf * 1.6;
+    // Arcade brakes: with the sails in she slows in a few seconds, not a minute.
+    if (arcade && vf > vT + 1) az -= (vf - vT) * 0.45;
     // Lateral resistance of the keel (and leeway from the wind).
     const portX = _r.set(1, 0, 0).applyQuaternion(_q);
     const windSide = wd.x * portX.x + wd.y * portX.z; // + wind blows towards port
@@ -258,18 +286,20 @@ export class Ship {
     const listT = this.sinking ? this.listSide * Math.min(0.5, this.sinkT * 0.03) : this.hull < this.maxHull * 0.3 ? this.listSide * 0.06 : 0;
     const rollTorque = -(heel * Math.sign(windSide) * Math.min(1, Math.abs(windSide) * 1.5) - listT) * this.rollStiff * m;
     const pitchTorque = this.sinking ? this.sinkT * 0.02 * m * d.L : 0;
+    _w.set(av.x, av.y, av.z).applyQuaternion(_qi);
+    // Arcade heel: lean hard out of a turn, like a racer on the waves (about 10 degrees in a full-speed turn).
+    const turnHeel = arcade ? clamp(_w.y * vf * 0.011, -0.2, 0.2) * this.rollStiff * m : 0;
 
     // Rudder: a yaw-rate servo, stronger with speed (and a little from the wind when stopped).
-    this.rudderPos = damp(this.rudderPos, this.controlsEnabled || this.faction !== 'player' ? this.rudder : 0, 3, dt);
+    this.rudderPos = damp(this.rudderPos, this.controlsEnabled || !arcade ? this.rudder : 0, arcade ? 7 : 3, dt);
     // Steerage comes with way on; when stopped the crew can still box her head round by backing sails (slowly).
     const speedF = vf < -0.5 ? -clamp(-vf / 3.5, 0.1, 1) : clamp(vf / 3.5, arcade ? 0.6 : 0.3, 1);
-    const turnMax = (arcade ? 0.5 + 0.15 * this.spec.turn : 0.2 * this.spec.turn) * this.turnMul * (this.anchored ? 0.2 : 1) * (this.aground ? 0.3 : 1);
+    const turnMax = (arcade ? 0.62 + 0.22 * this.spec.turn : 0.2 * this.spec.turn) * this.turnMul * (this.anchored ? 0.2 : 1) * (this.aground ? 0.3 : 1);
     const wYaw = -this.rudderPos * turnMax * speedF;
-    _w.set(av.x, av.y, av.z).applyQuaternion(_qi);
-    const yawT = (wYaw - _w.y) * this.inertia.y * 1.4 * sub;
+    const yawT = (wYaw - _w.y) * this.inertia.y * (arcade ? 3 : 1.4) * sub;
     // Roll/pitch damping from the water.
     const rollD = -_w.z * this.inertia.z * 0.5 * sub, pitchD = -_w.x * this.inertia.x * 0.4 * sub;
-    _w.set(pitchTorque + pitchD, yawT, rollTorque + rollD).applyQuaternion(_q);
+    _w.set(pitchTorque + pitchD, yawT, rollTorque + turnHeel + rollD).applyQuaternion(_q);
     b.addTorque({ x: _w.x, y: _w.y, z: _w.z }, true);
 
     // Running aground: stop, scrape, get pushed back to deeper water.
@@ -303,6 +333,7 @@ export class Ship {
     // Reloading and burning.
     this.reload.left = Math.max(0, this.reload.left - dt);
     this.reload.right = Math.max(0, this.reload.right - dt);
+    this.reload.bow = Math.max(0, this.reload.bow - dt);
     this.burn(dt);
     this.updateMasts(dt);
     if (this.hull <= 0 && !this.sinking) this.startSinking();
@@ -316,6 +347,8 @@ export class Ship {
     root.quaternion.slerpQuaternions(this.prevQuat, this.curQuat, alpha);
     const pose = this.model.pose;
     const { env, ocean } = this.ctx;
+    _f.set(1, 0, 0).applyQuaternion(this.curQuat);
+    this.roll = damp(this.roll, -Math.asin(clamp(_f.y, -1, 1)), 6, dt);
     pose.sailSet = this.sailSet;
     // Wind in ship space: yards brace round, booms swing to leeward, sails fill or luff.
     const h = this.heading;
@@ -347,9 +380,16 @@ export class Ship {
       const d = this.design;
       _f.set(Math.sin(h), 0, Math.cos(h));
       ocean.addWake(root.position.x - _f.x * d.L * 0.45, root.position.z - _f.z * d.L * 0.45, _f.x, _f.z, Math.abs(this.speed), d.B);
-      if (Math.abs(this.speed) > 4 && this.rng.chance(dt * Math.abs(this.speed) * 0.08)) {
-        _p.set(0, 0.4, d.L * 0.48).applyQuaternion(root.quaternion).add(root.position);
-        this.ctx.vfx.emit('spray', _p, { dir: _f, scale: clamp(Math.abs(this.speed) / 10, 0.4, 1.2) });
+      // Bow spray; the player's ship throws sheets of it off both bows at speed (the sense of speed).
+      const sp = Math.abs(this.speed);
+      if (sp > 4 && this.rng.chance(dt * sp * (this.arcade ? 0.35 : 0.08))) {
+        const side = this.arcade ? (this.rng.chance(0.5) ? 1 : -1) : 0;
+        _p.set(side * d.B * 0.35, 0.4, d.L * (this.arcade ? 0.42 : 0.48)).applyQuaternion(root.quaternion).add(root.position);
+        if (this.arcade) {
+          // Thrown outward and carried along with the hull, so it streams down her side instead of hanging in the air.
+          _w.set(side * 5, 3, sp * 0.85).applyQuaternion(root.quaternion);
+          this.ctx.vfx.emit('spray', _p, { velocity: _w, scale: clamp(sp / 25, 0.3, 0.75) });
+        } else this.ctx.vfx.emit('spray', _p, { dir: _f, scale: clamp(sp / 10, 0.4, 1.2) });
       }
     }
   }
@@ -360,9 +400,15 @@ export class Ship {
   /**
    * A cannonball hit at a ship-space point. `zone` is where it struck. Returns hull damage done.
    */
-  hit(local: THREE.Vector3, world: THREE.Vector3, ammo: AmmoId, power: number, zone: 'hull' | 'rig') {
+  hit(local: THREE.Vector3, world: THREE.Vector3, ammo: AmmoId, power: number, zone: 'hull' | 'rig', by: Shooter | null = null, crit = false) {
     if (this.sunk) return 0;
     const a = AMMO[ammo];
+    // A struck ship is a prize: stray shots still hurt her, but far less (so she can be boarded).
+    power *= this.damageTakenMul * (this.surrendered ? 0.3 : 1);
+    if (by) {
+      this.lastAttacker = by;
+      if (by.faction === 'player') this.truce = false;
+    }
     const hullDmg = power * a.hull * (zone === 'hull' ? 1 : 0.12);
     const sailDmg = (power * a.sails * (zone === 'rig' ? 1.5 : 0.25)) / (this.maxHull * 0.5);
     const crewDmg = power * a.crew * (zone === 'hull' ? 0.1 : 0.05) * (this.maxCrew / 30 + 0.5);
@@ -379,7 +425,9 @@ export class Ship {
       audio.play('wood_crack', { pos: world, volume: 0.6 });
     }
     vfx.emit('cannonSmoke', world, { scale: 0.5 });
-    if (a.fire > 0 && this.rng.chance(a.fire * 0.55)) this.ignite(zone === 'hull' ? local.clone().setY(Math.max(local.y, this.model.kit.shape.deckY(local.z) + 0.2)) : null);
+    if (by?.faction === 'player' && this.faction !== 'player') this.playerCredit += hullDmg;
+    // Burning ships are the picture of a sea fight: any hit can start a fire (crits often do).
+    if ((a.fire > 0 && this.rng.chance(a.fire * 0.55)) || (zone === 'hull' && this.rng.chance(crit ? 0.45 : 0.035))) this.ignite(zone === 'hull' ? local.clone().setY(Math.max(local.y, this.model.kit.shape.deckY(local.z) + 0.2)) : null);
     if (this.hull < this.maxHull * 0.3) this.listSide = local.x >= 0 ? 1 : -1;
     return hullDmg;
   }
@@ -403,7 +451,7 @@ export class Ship {
       this.hull = Math.max(0, this.hull - f.strength * (1.2 + this.maxHull * 0.004) * dt);
       this.sails = Math.max(0, this.sails - f.strength * 0.004 * dt);
       // Crews fight fires; a beaten, undermanned crew can't.
-      f.strength += dt * (0.05 - (this.sinking ? 0 : 0.03 + this.crewFrac * 0.07));
+      f.strength += dt * (0.05 - (this.sinking ? 0 : (0.03 + this.crewFrac * 0.07) * this.morale + (this.surrendered ? 0.25 : 0)));
       if (f.strength > 0.8 && this.fires.length < 5 && this.rng.chance(dt * 0.08)) this.ignite(null);
       if (f.strength <= 0 || this.sunk) {
         f.handle.stop();

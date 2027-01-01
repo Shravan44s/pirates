@@ -68,6 +68,10 @@ export interface HudState {
   ship: {
     name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;
     leftReady: number; rightReady: number; ammo: Ammo; crew: number; maxCrew: number; onFire: boolean; anchored: boolean;
+    /** Bow chasers loaded 0..1 (F / middle mouse). */
+    chaserReady?: number;
+    /** Arcade throttle 0..1 (hold W / S); sailLevel follows it in thirds. */
+    throttle?: number;
   };
   wind: { dir: number; speed: number };
   wallet: { gold: number; jewels: number; diamonds: number };
@@ -136,6 +140,13 @@ export interface HudState {
   hazard?: { kind: 'reef' | 'storm' | 'fort' | 'trap' | 'rival' | 'escape'; text: string; timer?: number } | null;
   /** A rank-up or chapter card the HUD celebrates once (cleared by the game after a few seconds). */
   celebrate?: { kind: 'rank' | 'chapter' | 'quest'; title: string; sub?: string; reward?: { gold: number; jewels: number; diamonds: number; xp: number } } | null;
+  /**
+   * At sea: the enemy ship the player's guns are laid on (the naval system locks the nearest hostile in range).
+   * `side` is where she lies ('ahead' = the bow chasers bear); `ready` = that broadside is loaded.
+   */
+  shipTarget?: { name: string; cls: ShipClass | 'fort'; faction: string; hull: number; maxHull: number; dist: number; side: 'left' | 'right' | 'ahead'; ready: boolean } | null;
+  /** The player's shot just hit a ship (a new `id` each hit): flash a hit marker; `crit` = a big one; `kill` = she's done. */
+  hitMarker?: { id: number; damage: number; crit: boolean; kill: boolean } | null;
   /** Co-op (game/src/net/coop.ts): the room, the party and the connection. Absent or phase 'off' when playing alone. */
   coop?: CoopHud;
 }
