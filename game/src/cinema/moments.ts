@@ -113,8 +113,8 @@ export function bossIntro(w: CinemaWorld, ship: Ship, name: string, sub?: string
         blend: 0.8,
         frame,
         // Down on the water ahead of her bow: she bears down on the lens.
-        cam: [V(L * 0.35, 1.6, L * 1.9), V(L * 0.28, 2, L * 1.55)],
-        target: onShip(ship, V(0, deck + L * 0.3, L * 0.2)),
+        cam: [V(L * 0.55, 1.8, L * 2.5), V(L * 0.42, 2.3, L * 1.95)],
+        target: onShip(ship, V(0, deck + L * 0.14, L * 0.15)),
         lookDamp: 4,
         fov: [30, 34],
         handheld: 0.3,
