@@ -194,11 +194,23 @@ export class Player implements Fighter {
     this.camera.reset(p, yaw);
   }
 
-  /** Upgrade levels (0..5) from the shipyard: cutlass and gun damage, captain's health. */
-  setUpgrades(u: { blade?: number; pistol?: number; vitality?: number }) {
-    this.bladePower = 1 + 0.18 * (u.blade ?? 0);
+  /**
+   * Upgrade levels (0..5) from the shipyard: which weapons the captain owns and their numbers (story/data WEAPONS),
+   * and his health.
+   */
+  setUpgrades(u: PlayerUpgrades) {
+    this.bladePower = weaponAt('cutlass', Math.max(1, u.blade ?? 0)).damage / weaponAt('cutlass', 1).damage;
+    const audio = this.combat.s.audio;
+    this.guns.pistol = new Loader('pistol', audio, u.pistol ?? 1);
+    this.guns.musket = new Loader('musket', audio, u.musket ?? 0);
+    this.guns.blunderbuss = new Loader('blunderbuss', audio, u.blunderbuss ?? 0);
+    this.owned = ['cutlass', 'pistol'];
+    if ((u.musket ?? 0) > 0) this.owned.push('musket');
+    if ((u.blunderbuss ?? 0) > 0) this.owned.push('blunderbuss');
+    this.grenadeLevel = u.grenades ?? 0;
+    if (!this.owned.includes(this.weapon)) this.setWeapon('cutlass');
     const k = this.hp / this.maxHp;
-    this.maxHp = 150 + 30 * (u.vitality ?? 0);
+    this.maxHp = 150 + 20 * (u.vitality ?? 0);
     this.hp = Math.round(this.maxHp * k);
   }
 

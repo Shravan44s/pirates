@@ -25,7 +25,7 @@ export default async function landbattle(engine: Engine, params: URLSearchParams
   if (sb && ocean.setSeabed) ocean.setSeabed(sb.texture, sb.minX, sb.minZ, sb.size);
   const info = islands.list.find((i) => i.id === (params.get('island') ?? 'gulls-rest')) ?? islands.list[0];
   const landing = info.landings[0];
-  const start = landing.pos.clone().addScaledVector(landing.inland, 5);
+  const start = landing.pos.clone().addScaledVector(landing.inland, 9);
   islands.warm(start.x, start.z);
   engine.add({ update: () => islands.update(engine.camera.position) });
   const vfx = engine.add(new Vfx(engine.scene, engine.camera, engine.quality));
@@ -67,7 +67,7 @@ export default async function landbattle(engine: Engine, params: URLSearchParams
   toasts.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);color:#fff;font:16px sans-serif;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none';
   const map = document.createElement('canvas');
   map.width = map.height = 190;
-  map.style.cssText = 'position:fixed;right:12px;top:12px;border-radius:8px;pointer-events:none';
+  map.style.cssText = 'position:fixed;right:12px;top:12px;width:190px;height:190px;border-radius:8px;pointer-events:none';
   document.body.append(box, cue, reticle, toasts, map);
   const draw = () => {
     const h = hud.get(), p = h.player;
@@ -161,10 +161,16 @@ export default async function landbattle(engine: Engine, params: URLSearchParams
   return {
     land, info, site, battle, camp, traps: placed,
     robot,
+    map: () => hud.get().treasureMap,
     state: () => {
       const p = land.player!;
       const f = p.focus;
+      const scr = p.char.root.position.clone().setY(p.pos.y + 1).project(engine.camera);
+      const foe = land.enemies.filter((e) => e.alive).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
       return {
+        scr: [+scr.x.toFixed(3), +scr.y.toFixed(3)], camDist: +engine.camera.position.distanceTo(p.pos).toFixed(2),
+        camFwd: (() => { const v = engine.camera.getWorldDirection(p.pos.clone()); return [+v.x.toFixed(3), +v.z.toFixed(3)]; })(),
+        nearest: foe ? { x: +foe.pos.x.toFixed(2), z: +foe.pos.z.toFixed(2), hp: Math.round(foe.hp), d: +foe.pos.distanceTo(p.pos).toFixed(2), kind: foe.kind } : null,
         pos: p.pos.toArray().map((v) => +v.toFixed(2)), yaw: +p.yaw.toFixed(3), camYaw: +p.camera.yaw.toFixed(3), camPitch: +p.camera.pitch.toFixed(3),
         camPos: engine.camera.position.toArray().map((v) => +v.toFixed(2)), hp: Math.round(p.hp), action: p.action, combo: p.comboStep, weapon: p.weapon,
         aiming: p.aiming, guarding: p.guarding, tally: { ...p.tally }, loaded: p.gun?.loaded ?? null, reload: p.gun?.t ?? null, stage: p.gun?.stage ?? null,
