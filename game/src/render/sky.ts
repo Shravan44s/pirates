@@ -52,6 +52,9 @@ export class Sky {
     this.mesh.name = 'sky';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
+    // The dome is drawn at the far plane whatever its size, but it is re-centred on the camera before the camera moves
+    // each frame: a 1 m box lets a fast camera (a ship at speed, a cinematic cut) slip outside it and the sky goes black.
+    this.mesh.scale.setScalar(2000);
     const s = this.mesh;
     s.rayleigh.value = 1.6;
     s.mieCoefficient.value = 0.004;

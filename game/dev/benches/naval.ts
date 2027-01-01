@@ -3,7 +3,8 @@
  * Keyboard: A/D rudder, hold W/S for sail, Q/E port/starboard broadside (auto-laid on the locked enemy), click fires
  * the side the enemy is on, F or middle mouse bow chasers (or board a struck ship), hold right mouse for the arc,
  * T skip/toggle the cinematic camera, Space anchor, R ammo. Click for mouse look, wheel to zoom.
- *   ?scene=duel    one navy brig 180 m off the port beam (the one-minute fight test)
+ *   ?scene=duel    one navy brig 180 m off the port beam
+ *   ?scene=meet    one navy brig 450 m off, coming down on you (the one-minute fight test)
  *   ?scene=fleet   (default) a brig, a frigate and a merchant
  *   plus the seaWorld options (?hour ?wind ?cine=0 ?hud=0 ?isles=1)
  * Player-style tests drive it with real key presses (game/dev/seaplay.mjs).
@@ -20,7 +21,12 @@ export default async function naval(engine: Engine, params: URLSearchParams) {
   player.sailLevel = 2;
   const scene = params.get('scene') ?? 'fleet';
   const enemies: Ship[] = [];
-  if (scene === 'duel') {
+  if (scene === 'meet') {
+    // A navy brig 450 m off, coming down on the player.
+    const b = navy.spawn('brigantine', 'navy', offset(OPEN_SEA, h, 420, 150), h + Math.PI - 0.3, 2);
+    navy.alarm(b);
+    enemies.push(b);
+  } else if (scene === 'duel') {
     const b = navy.spawn('brigantine', 'navy', offset(OPEN_SEA, h, 30, 180), h + 0.2, 2);
     navy.alarm(b);
     enemies.push(b);

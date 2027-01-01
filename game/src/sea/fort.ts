@@ -67,7 +67,7 @@ export class Fort implements ShotTarget, Shooter {
     this.aimHeight = this.height * 0.5;
     this.maxHull = this.hull = Math.round(70 * guns * (0.8 + 0.2 * level));
     this.damageMul = 0.55 + level * 0.12;
-    stoneMat ??= new THREE.MeshStandardNodeMaterial({ color: 0x8a7f6c, roughness: 0.95 });
+    stoneMat ??= new THREE.MeshStandardNodeMaterial({ color: 0xa8957a, roughness: 0.95 });
     ironMat ??= new THREE.MeshStandardNodeMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.7 });
     flagMat ??= new THREE.MeshStandardNodeMaterial({ color: 0xb8342a, roughness: 0.8, side: THREE.DoubleSide });
 
@@ -77,7 +77,7 @@ export class Fort implements ShotTarget, Shooter {
     const merlons = 18;
     for (let i = 0; i < merlons; i++) {
       const a = (i / merlons) * Math.PI * 2;
-      const gap = Math.abs(angleDiff(0, a)) < ARC && i % 2 === 0;
+      const gap = Math.abs(angleDiff(0, a)) < ARC * 0.55 && i % 2 === 0;
       if (gap) continue;
       parts.push(new THREE.BoxGeometry(2.2, 1.6, 1.2).translate(0, h + 0.8, r - 0.6).rotateY(a));
     }
@@ -93,7 +93,7 @@ export class Fort implements ShotTarget, Shooter {
     this.barrels = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.36, 3.2, 8).rotateX(Math.PI / 2).translate(0, 0, 1.2), ironMat, guns);
     this.barrels.castShadow = true;
     for (let i = 0; i < guns; i++) {
-      const a = guns > 1 ? -ARC * 0.8 + (ARC * 1.6 * i) / (guns - 1) : 0;
+      const a = guns > 1 ? -ARC * 0.5 + (ARC * (i / (guns - 1))) : 0;
       const local = new THREE.Vector3(Math.sin(a) * (r - 0.6), h + 0.6, Math.cos(a) * (r - 0.6));
       _m.compose(local, _q.setFromEuler(_e.set(-0.05, a, 0)), _s);
       this.barrels.setMatrixAt(i, _m);
