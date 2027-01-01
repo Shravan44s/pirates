@@ -73,6 +73,8 @@ export class Coop implements Tickable {
   onLeft: (() => void) | null = null;
 
   readonly id = newPlayerId();
+  /** Events sent and received by kind (tests and the debug overlay). */
+  readonly counters = { sent: {} as Record<string, number>, recv: {} as Record<string, number> };
   private w: CoopWorld | null = null;
   private room: Room | null = null;
   private landNet: LandNet | null = null;
@@ -99,7 +101,7 @@ export class Coop implements Tickable {
       engine: null as unknown as Engine,
       isHost: () => !!this.room?.isHost,
       myId: () => this.id,
-      send: (e, urgent) => this.room?.queue(e, urgent),
+      send: (e, urgent) => { this.count(this.counters.sent, e.t); this.room?.queue(e, urgent); },
       clock: (id) => this.peer(id === 'host' ? this.room?.hostId ?? '' : id).clock,
       focus: (out) => this.focus(out),
       onEnemyKilled: (kind, byMe) => this.onEnemyKilled?.(kind, byMe),
@@ -224,6 +226,7 @@ export class Coop implements Tickable {
     this.landNet = null;
     this.seaNet = null;
     this.peers.clear();
+    this.colours.clear();
     this.playing = false;
     this.phase = 'off';
     this.hostOp = null;
@@ -319,8 +322,11 @@ export class Coop implements Tickable {
     for (const e of p.e ?? []) this.event(p.f, name, e);
   }
 
+  private count(map: Record<string, number>, k: string) { map[k] = (map[k] ?? 0) + 1; }
+
   private event(from: string, name: string, e: NetEvent) {
     const room = this.room!;
+    this.count(this.counters.recv, e.t);
     const host = room.isHost;
     switch (e.t) {
       case 'h': if (host) this.landNet?.hostHit(from, e); break;
@@ -351,6 +357,7 @@ export class Coop implements Tickable {
       if (ids.has(id) || id === this.id) continue;
       const name = this.peers.get(id)?.name ?? 'A captain';
       this.peers.delete(id);
+      this.colours.delete(id);
       this.landNet?.dropCaptain(id);
       this.seaNet?.dropRemote(id);
       if (this.phase === 'playing' || this.phase === 'lobby') hud.toast(`${name} left the crew`, 'info');
@@ -474,9 +481,20 @@ export class Coop implements Tickable {
   }
 
   private nameOf(id: string) {
-    const list = this.room?.members ?? [];
-    const i = list.findIndex((m) => m.id === id);
-    return { name: list[i]?.name ?? 'Captain', colour: TAG_COLOURS[Math.max(0, i) % TAG_COLOURS.length] };
+    const m = this.room?.members.find((x) => x.id === id);
+    return { name: m?.name ?? 'Captain', colour: this.colourOf(id) };
+  }
+
+  /** A captain keeps their colour for the whole voyage (the first free one when first seen). */
+  private colours = new Map<string, string>();
+  private colourOf(id: string) {
+    let c = this.colours.get(id);
+    if (!c) {
+      const used = new Set(this.colours.values());
+      c = TAG_COLOURS.find((x) => !used.has(x)) ?? TAG_COLOURS[this.colours.size % TAG_COLOURS.length];
+      this.colours.set(id, c);
+    }
+    return c;
   }
 
   private pushHud() {
@@ -484,7 +502,7 @@ export class Coop implements Tickable {
     if (!room) { hud.set({ coop: { ...OFF, phase: this.phase === 'error' ? 'error' : 'off', error: this.error } }); return; }
     const me = this.w?.land?.player;
     const myShip = this.w?.naval?.player;
-    const players: CoopPlayer[] = room.members.map((m, i) => {
+    const players: CoopPlayer[] = room.members.map((m) => {
       const cap = m.me ? null : this.peers.get(m.id)?.cap ?? null;
       const where: CoopPlayer['where'] = m.me ? this.mode() : !m.playing ? 'lobby' : cap?.mode === 'lobby' ? 'lobby' : cap?.mode ?? 'sea';
       let hp = 0, maxHp = 0;
@@ -495,7 +513,7 @@ export class Coop implements Tickable {
       else if (cap?.ship) { hp = cap.ship.hull; maxHp = cap.ship.maxHull; }
       return {
         id: m.id, name: m.name, host: m.host, me: m.me, ready: m.ready, where, hp: Math.round(hp), maxHp: Math.round(maxHp),
-        ping: m.me ? null : room.ping(m.id), colour: TAG_COLOURS[i % TAG_COLOURS.length],
+        ping: m.me ? null : room.ping(m.id), colour: this.colourOf(m.id),
       };
     });
     const hostPing = room.isHost ? minPing(room) : room.ping(room.hostId);
