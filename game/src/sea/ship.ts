@@ -15,6 +15,7 @@ import type { AudioAPI, EnvironmentAPI, Faction, IslandsAPI, OceanAPI, VfxAPI, V
 import { angleDiff, clamp, damp, Rng } from '../core/math';
 import { AMMO, SHIPS, type AmmoId, type ShipClass, type ShipSpec, type UpgradeTrack } from '../story/data';
 import { ShipModel } from './shipModel';
+import type { Shooter } from './gunnery';
 
 export interface NavalContext {
   engine: Engine;
@@ -83,8 +84,12 @@ export class Ship {
   truce = false;
   /** Hull damage dealt to this ship by the player's side (prize money should only go to ships the player fought). */
   playerCredit = 0;
-  /** The last ship that hit this one, and when (engine seconds). */
-  lastAttacker: Ship | null = null;
+  /** The last ship (or fort) that hit this one. */
+  lastAttacker: Shooter | null = null;
+  /** Crew morale (the figurehead upgrade: +8% a level): faster repairs and fire-fighting; enemies strike sooner. */
+  morale = 1;
+  /** A named rival captain (bigger, faster, smarter; shown with a name tag and the boss bar). */
+  boss = false;
 
   // Controls.
   rudder = 0;
@@ -140,6 +145,7 @@ export class Ship {
     this.maxHull = this.hull = Math.round(this.spec.hull * (1 + 0.15 * u('hull')) * lvlMul);
     this.maxCrew = this.crew = Math.round(this.spec.crew * (1 + 0.2 * u('crew')));
     this.speedMul = 1 + 0.05 * u('sails');
+    this.morale = 1 + 0.08 * u('figurehead');
     this.turnMul = 1 + 0.08 * u('sails');
     this.damageMul = (1 + 0.1 * u('cannons')) * (faction === 'player' ? 1 : 0.55 + level * 0.12);
     this.baseReload = (4.8 + this.spec.gunsPerSide * 0.12) * Math.pow(0.9, u('cannons')) * (faction === 'player' ? 1 : 1.25 - level * 0.06);
@@ -185,6 +191,9 @@ export class Ship {
   get position() { return this.curPos; }
   get quaternion() { return this.curQuat; }
   get crewFrac() { return this.crew / this.maxCrew; }
+  /** For aim assist: hits spread along the hull, aimed at the wale. */
+  get aimLength() { return this.design.L; }
+  get aimHeight() { return this.model.kit.shape.deckY(0) * 0.55; }
   get reloadTime() { return this.baseReload * (1 + (1 - this.crewFrac) * 1.6); }
   /** Gun indices for a side (left = port, right = starboard). */
   guns(side: Side) { return this.sideGuns[side]; }
@@ -386,7 +395,7 @@ export class Ship {
   /**
    * A cannonball hit at a ship-space point. `zone` is where it struck. Returns hull damage done.
    */
-  hit(local: THREE.Vector3, world: THREE.Vector3, ammo: AmmoId, power: number, zone: 'hull' | 'rig', by: Ship | null = null, crit = false) {
+  hit(local: THREE.Vector3, world: THREE.Vector3, ammo: AmmoId, power: number, zone: 'hull' | 'rig', by: Shooter | null = null, crit = false) {
     if (this.sunk) return 0;
     const a = AMMO[ammo];
     power *= this.damageTakenMul;
@@ -436,7 +445,7 @@ export class Ship {
       this.hull = Math.max(0, this.hull - f.strength * (1.2 + this.maxHull * 0.004) * dt);
       this.sails = Math.max(0, this.sails - f.strength * 0.004 * dt);
       // Crews fight fires; a beaten, undermanned crew can't.
-      f.strength += dt * (0.05 - (this.sinking ? 0 : 0.03 + this.crewFrac * 0.07));
+      f.strength += dt * (0.05 - (this.sinking ? 0 : (0.03 + this.crewFrac * 0.07) * this.morale));
       if (f.strength > 0.8 && this.fires.length < 5 && this.rng.chance(dt * 0.08)) this.ignite(null);
       if (f.strength <= 0 || this.sunk) {
         f.handle.stop();

@@ -130,7 +130,7 @@ export interface HudState {
    * At sea: the enemy ship the player's guns are laid on (the naval system locks the nearest hostile in range).
    * `side` is where she lies ('ahead' = the bow chasers bear); `ready` = that broadside is loaded.
    */
-  shipTarget?: { name: string; cls: ShipClass; faction: string; hull: number; maxHull: number; dist: number; side: 'left' | 'right' | 'ahead'; ready: boolean } | null;
+  shipTarget?: { name: string; cls: ShipClass | 'fort'; faction: string; hull: number; maxHull: number; dist: number; side: 'left' | 'right' | 'ahead'; ready: boolean } | null;
   /** The player's shot just hit a ship (a new `id` each hit): flash a hit marker; `crit` = a big one; `kill` = she's done. */
   hitMarker?: { id: number; damage: number; crit: boolean; kill: boolean } | null;
 }

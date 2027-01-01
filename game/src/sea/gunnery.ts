@@ -11,6 +11,7 @@
 import * as THREE from 'three/webgpu';
 import { clamp, Rng } from '../core/math';
 import type { AmmoId } from '../story/data';
+import type { Faction } from '../core/types';
 import type { NavalContext, Ship, Side } from './ship';
 import { keepGBuffer } from '../render/shared';
 import type { ShipKit } from './shipModel';
@@ -26,19 +27,47 @@ interface Ball {
   pos: THREE.Vector3;
   prev: THREE.Vector3;
   vel: THREE.Vector3;
-  owner: Ship;
+  owner: Shooter;
   ammo: AmmoId;
   power: number;
   life: number;
   size: number;
-  target: Ship | null;
+  target: Aimable | null;
   assist: number;
   /** Where along the target's hull this ball aims (fraction of its length, + = towards the bow). */
   aimOff: number;
   whistled: boolean;
 }
 
-interface Pending { ship: Ship; gun: number; t: number; elevation: number; train: number; ammo: AmmoId; target: Ship | null; assist: number; aimOff: number }
+interface Pending { ship: Ship; gun: number; t: number; elevation: number; train: number; ammo: AmmoId; target: Aimable | null; assist: number; aimOff: number }
+
+/** Anything that fires shots: a ship or a fort battery. */
+export interface Shooter {
+  readonly faction: Faction;
+  readonly arcade: boolean;
+  readonly damageMul: number;
+  velocity(out: THREE.Vector3): THREE.Vector3;
+}
+
+/** Anything assisted shots can home on: a ship or a fort. */
+export interface Aimable {
+  readonly position: THREE.Vector3;
+  readonly alive: boolean;
+  readonly sinking: boolean;
+  readonly heading: number;
+  /** Length the hits are spread along (m), and the height above `position.y` to aim at. */
+  readonly aimLength: number;
+  readonly aimHeight: number;
+}
+
+/** Something other than a ship that shots can strike (a fort). */
+export interface ShotTarget extends Aimable {
+  readonly faction: Faction;
+  /** Does a world point lie inside it? */
+  contains(p: THREE.Vector3): boolean;
+  /** Take a hit; returns the damage done. */
+  hit(world: THREE.Vector3, power: number, by: Shooter, crit: boolean): number;
+}
 
 /** Guns can be trained (turned in their ports) this far fore or aft (rad). */
 export const MAX_TRAIN = 0.26;
@@ -61,7 +90,7 @@ const _s = new THREE.Vector3();
 const _q0 = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 
-export interface HitInfo { target: Ship; shooter: Ship; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3; crit: boolean }
+export interface HitInfo { target: Ship | ShotTarget; shooter: Shooter; damage: number; zone: 'hull' | 'rig'; point: THREE.Vector3; crit: boolean }
 
 /** Called for each gun as it goes off (camera kick, HUD). */
 export interface ShotInfo { ship: Ship; pos: THREE.Vector3; dir: THREE.Vector3; chaser: boolean }
@@ -78,6 +107,8 @@ export class Gunnery {
   onShot?: (s: ShotInfo) => void;
   /** The ship whose incoming shots whistle past the listener (the player's). */
   listener: Ship | null = null;
+  /** Forts and other things shots can hit besides ships. */
+  readonly targets: ShotTarget[] = [];
   private readonly bowPos = new THREE.Vector3();
   private readonly bowDir = new THREE.Vector3();
 
@@ -105,7 +136,7 @@ export class Gunnery {
    * Fire one side, guns trained by `train` rad (+ = towards the bow). False if that side isn't loaded.
    * `target` + `assist` (0..1) steer the balls onto that ship (see the top of the file).
    */
-  fireBroadside(ship: Ship, side: Side, elevation: number, train = 0, target: Ship | null = null, assist = 0) {
+  fireBroadside(ship: Ship, side: Side, elevation: number, train = 0, target: Aimable | null = null, assist = 0) {
     if (ship.reload[side] > 0 || !ship.alive || ship.surrendered) return false;
     const guns = ship.guns(side);
     if (!guns.length) return false;
@@ -127,7 +158,7 @@ export class Gunnery {
   }
 
   /** Bow chasers: two forward guns trained on `target` (or dead ahead). False while reloading. */
-  fireChaser(ship: Ship, target: Ship | null, assist = 0) {
+  fireChaser(ship: Ship, target: Aimable | null, assist = 0) {
     if (ship.reload.bow > 0 || !ship.alive || ship.surrendered) return false;
     ship.reload.bow = CHASER_RELOAD;
     const kit = ship.model.kit;
@@ -136,6 +167,7 @@ export class Gunnery {
     let train = 0, elev = 0.03;
     if (target) {
       const bearing = ship.bearingTo(target.position);
+      // (aimHeight is above the target's position: aim for it.)
       train = Math.max(-CHASER_TRAIN, Math.min(CHASER_TRAIN, bearing));
       elev = this.elevationFor(Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z), 1.5) ?? 0.2;
     }
@@ -172,7 +204,16 @@ export class Gunnery {
   }
 
   /** Put one shot (or a spread of grape) in the air from `pos` along `dir`. */
-  private launch(ship: Ship, pos: THREE.Vector3, dir: THREE.Vector3, ammo: AmmoId, powerMul: number, target: Ship | null, assist: number, aimOff: number) {
+  /** One gun from a fort or any other shooter: launch, flash, smoke and boom. */
+  fireFrom(shooter: Shooter, pos: THREE.Vector3, dir: THREE.Vector3, target: Aimable | null, assist: number, scale = 1.2) {
+    this.launch(shooter, pos, dir, 'round', 1, target, assist, this.rng.range(-0.3, 0.3));
+    const { vfx, audio } = this.ctx;
+    vfx.emit('muzzle', pos, { dir, scale });
+    vfx.emit('cannonSmoke', pos, { dir, scale: scale * 1.1 });
+    audio.play('cannon_fire', { pos, rate: 0.75 + this.rng.next() * 0.15, volume: 1 });
+  }
+
+  private launch(ship: Shooter, pos: THREE.Vector3, dir: THREE.Vector3, ammo: AmmoId, powerMul: number, target: Aimable | null, assist: number, aimOff: number) {
     const shipVel = ship.velocity(_c);
     const pellets = ammo === 'grape' ? 5 : 1;
     for (let k = 0; k < pellets; k++) {
@@ -210,7 +251,7 @@ export class Gunnery {
   private guide(b: Ball, dt: number) {
     const t = b.target!;
     if (!t.alive && !t.sinking) { b.target = null; return; }
-    const L = t.design.L;
+    const L = t.aimLength;
     const hx = Math.sin(t.heading), hz = Math.cos(t.heading);
     const ax = t.position.x + hx * L * b.aimOff - b.pos.x;
     const az = t.position.z + hz * L * b.aimOff - b.pos.z;
@@ -227,7 +268,7 @@ export class Gunnery {
     b.vel.x = nx * vh; b.vel.z = nz * vh;
     // Vertical: arrive at the wale, a little above the waterline.
     const tt = hd / vh;
-    const aimY = t.position.y + t.model.kit.shape.deckY(0) * 0.55;
+    const aimY = t.position.y + t.aimHeight;
     const pred = b.pos.y + b.vel.y * tt - 0.5 * G * tt * tt;
     b.vel.y += clamp(((aimY - pred) / Math.max(0.25, tt)) * k, -6, 6);
   }
@@ -260,6 +301,16 @@ export class Gunnery {
         for (const s of ships) {
           if (s === b.owner || s.sunk || s.faction === b.owner.faction) continue;
           if (this.testShip(b, s)) { done = true; break; }
+        }
+      }
+      if (!done) {
+        for (const t of this.targets) {
+          if (!t.alive || t.faction === b.owner.faction || !t.contains(b.pos)) continue;
+          done = true;
+          const crit = b.owner.arcade && this.rng.chance(0.15);
+          const damage = t.hit(b.pos, b.power * (crit ? 2 : 1), b.owner, crit);
+          this.onHit?.({ target: t, shooter: b.owner, damage, zone: 'hull', point: b.pos.clone(), crit });
+          break;
         }
       }
       if (!done) {

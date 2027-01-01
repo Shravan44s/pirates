@@ -24,7 +24,9 @@ const AIM_YAW = Math.PI * 0.5 - 0.5;
 const BASE_FOV = 60;
 
 type ShotKind = 'broadside' | 'glamour' | 'boarding';
-interface Shot { kind: ShotKind; t: number; dur: number; a: Ship; b: Ship | null; side: number; spin: number }
+/** Something to frame: a ship or a fort. */
+export interface Framed { readonly position: THREE.Vector3; readonly alive: boolean }
+interface Shot { kind: ShotKind; t: number; dur: number; a: Ship; b: Framed | null; side: number; spin: number }
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -48,7 +50,7 @@ export class ShipCamera {
   /** The ship's top speed (m/s), so the speed effects know what "fast" is. Set by the naval system. */
   topSpeed = 20;
   /** The enemy being fought: when the player leaves the mouse alone, the camera swings to keep her in the frame. */
-  foe: Ship | null = null;
+  foe: Framed | null = null;
   /** Called when a cinematic shot starts / ends (letterbox bars). */
   onCinematic?: (on: boolean) => void;
 
@@ -102,7 +104,7 @@ export class ShipCamera {
   }
 
   /** The broadside cam (skipped if one played in the last 10 s). */
-  broadside(ship: Ship, side: Side, target: Ship | null) {
+  broadside(ship: Ship, side: Side, target: Framed | null) {
     if (!this.cinematic || !this.enabled || this.shot || this.time - this.lastBroadside < 10) return;
     this.lastBroadside = this.time;
     this.startShot({ kind: 'broadside', t: 0, dur: 1.7, a: ship, b: target, side: side === 'left' ? 1 : -1, spin: 0 });

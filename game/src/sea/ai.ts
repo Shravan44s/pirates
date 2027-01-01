@@ -52,7 +52,7 @@ export class ShipAI {
   private manT = 0;
   private pickT = 0;
   /** Hull fraction at which this captain strikes; 0 = goes down fighting. */
-  private readonly nerve: number;
+  nerve: number;
 
   constructor(readonly ship: Ship, home: THREE.Vector3, private ctx: NavalContext, private gunnery: Gunnery) {
     this.rng = new Rng(ship.id * 131);
@@ -78,7 +78,9 @@ export class ShipAI {
     const dist = t && t.alive ? t.position.distanceTo(s.position) : Infinity;
 
     // Surrender when beaten, but never while far from the enemy.
-    const beaten = (this.nerve > 0 && s.hull < s.maxHull * this.nerve) || s.crew < s.maxCrew * 0.12 || s.sails < 0.04;
+    // The player's figurehead (crew morale) makes her enemies strike sooner.
+    const awe = t && t.faction === 'player' && player ? player.morale : 1;
+    const beaten = (this.nerve > 0 && s.hull < s.maxHull * this.nerve * awe) || s.crew < s.maxCrew * 0.12 || s.sails < 0.04;
     if (beaten && s.faction !== 'player' && dist < 350) {
       s.surrendered = true;
       s.sailLevel = 0;

@@ -47,7 +47,7 @@ export default async function seabattle(engine: Engine, params: URLSearchParams)
       return {
         t: +engine.elapsed.toFixed(1),
         player: p ? { hull: Math.round(p.hull), speed: +p.speed.toFixed(1) } : null,
-        lock: naval.lock?.cls ?? null,
+        lock: naval.lock?.name ?? null,
         ships: naval.ships.filter((s) => s !== p).map((s) => ({ cls: s.cls, f: s.faction, hull: Math.round(s.hull), max: s.maxHull, ai: naval.aiState(s), sink: s.sinking, str: s.surrendered, d: p ? Math.round(s.position.distanceTo(p.position)) : 0, fires: s.fires.length })),
         battle: { over: battle.over, winner: battle.winner, joined: battle.joined },
         shot: naval.camera.inShot, log,

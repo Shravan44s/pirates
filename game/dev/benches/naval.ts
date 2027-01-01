@@ -50,7 +50,7 @@ export default async function naval(engine: Engine, params: URLSearchParams) {
       return {
         t: +engine.elapsed.toFixed(1),
         player: p ? { hull: Math.round(p.hull), speed: +p.speed.toFixed(1), throttle: +p.throttle.toFixed(2), heading: +p.heading.toFixed(3), roll: +p.roll.toFixed(3), reload: { ...p.reload } } : null,
-        lock: navy.lock ? navy.lock.cls : null,
+        lock: navy.lock ? navy.lock.name : null,
         ships: navy.ships.filter((s) => s !== p).map((s) => ({ cls: s.cls, faction: s.faction, hull: Math.round(s.hull), max: s.maxHull, crew: Math.round(s.crew), speed: +s.speed.toFixed(1), sinking: s.sinking, surrendered: s.surrendered, boarded: s.boarded, ai: navy.aiState(s), dist: p ? Math.round(s.position.distanceTo(p.position)) : 0, fires: s.fires.length })),
         balls: navy.gunnery.inFlight, shot: navy.camera.inShot, log,
       };

@@ -10,6 +10,9 @@
  *   const b = naval.spawnBattle(center, { navy: 3, pirates: 2, level: 2 });  b.on((e) => ...)
  *   naval.onSunk = (ship) => ...   // also onSinking, onSurrender, onLoot, onBoardable, onBoarded, onPlayerDamaged, onPlayerSunk
  *   naval.camera.cinematic = false;                     // no broadside / sinking / boarding shots
+ *   naval.spawnFort(pos, 6, 2, facing);                 // a coastal battery; onFortDestroyed
+ *   naval.spawnBoss('frigate', pos, 'Isolde Ravenscar', 4);  // a rival captain; onBossDefeated, hud.boss
+ *   naval.onHazard = (kind, text) => hud.set({ hazard: { kind, text } });   // shoals ahead, fort guns, a rival
  *
  * Player controls (engine.input actions): move.x = rudder (A/D); hold W / S (move.y) to raise / lower the sails
  * (sailUp / sailDown step a third); anchor toggles; fireLeft (Q) / fireRight (E) fire that broadside at once, the guns
@@ -25,6 +28,7 @@ import { commands, hud, type MapMarker } from '../ui-bridge/store';
 import { hostile, ShipAI } from './ai';
 import { Battle, type BattleOptions } from './battle';
 import { Boarding, type BoardingInfo } from './boarding';
+import { Fort, FORT_RANGE } from './fort';
 import { HitFeedback } from './feedback';
 import { Gunnery, MUZZLE_SPEED, type HitInfo, type ShotInfo } from './gunnery';
 import { LootField } from './loot';
@@ -36,6 +40,11 @@ import { ShipCamera } from './shipCamera';
 export type NavalOptions = NavalContext;
 export type { BoardingInfo } from './boarding';
 export type { Battle, BattleEvent, BattleOptions } from './battle';
+export type { Fort } from './fort';
+
+/** What the player's guns can lock on to. */
+export type Foe = Ship | Fort;
+export type HazardKind = 'reef' | 'fort' | 'rival';
 
 /** Automatic spawning of ships around the player (the open-sea fleet). */
 export interface FleetSettings {
@@ -77,6 +86,7 @@ export class Naval implements Tickable {
   readonly feedback: HitFeedback;
   readonly boarding: Boarding;
   readonly battles: Battle[] = [];
+  readonly forts: Fort[] = [];
   /** 0..100: raises how far navy ships spot the player. */
   notoriety = 0;
   /** Ammo the player owns (the game sets this from the save). */
@@ -86,8 +96,8 @@ export class Naval implements Tickable {
   regen = true;
   /** Optional screen effects (the post-processing pipeline). */
   post: { flash(color: THREE.Color | number, amount: number): void } | null = null;
-  /** The enemy the player's guns are laid on (nearest hostile in range, kept while it stays valid). */
-  lock: Ship | null = null;
+  /** The enemy the player's guns are laid on (nearest hostile ship or fort in range, kept while it stays valid). */
+  lock: Foe | null = null;
 
   onSunk?: (ship: Ship) => void;
   /** A ship starts going down; `byPlayer` = the player's side did most of it (pay prize money only then). */
@@ -100,6 +110,15 @@ export class Naval implements Tickable {
   onBoarded?: (ship: Ship, info: BoardingInfo) => void;
   onPlayerDamaged?: (amount: number) => void;
   onPlayerSunk?: () => void;
+  /** A fort battery's walls gave way (pay for it like a sinking; `byPlayer` = the player's side did it). */
+  onFortDestroyed?: (fort: Fort, byPlayer: boolean) => void;
+  /** A rival captain is beaten (struck or going down). */
+  onBossDefeated?: (ship: Ship) => void;
+  /**
+   * A hurdle at sea: 'reef' (shoals ahead, or scraping), 'fort' (in range of its guns), 'rival' (a captain hunts you).
+   * Left unset, the naval system shows it on hud.hazard for a few seconds itself.
+   */
+  onHazard?: (kind: HazardKind, text: string) => void;
 
   private readonly ais = new Map<Ship, ShipAI>();
   private controls = true;
@@ -118,6 +137,12 @@ export class Naval implements Tickable {
   private hitId = 1;
   private allyCount = 0;
   private controlsBeforeBoard = true;
+  private lookoutT = 0;
+  private shoalT = 0;
+  private scrapeT = 0;
+  private hazardClear: ReturnType<typeof setTimeout> | null = null;
+  private readonly warned = new WeakSet<object>();
+  private bossHud = false;
 
   constructor(readonly ctx: NavalOptions) {
     this.camera = new ShipCamera(ctx.engine, ctx.ocean);
@@ -235,6 +260,67 @@ export class Naval implements Tickable {
     return b;
   }
 
+  /**
+   * A fort battery on a coast at `pos` (its base sits on the ground there), `guns` guns facing `facing` (yaw, towards
+   * the sea). It fires at the player's side within ~420 m and can be shot down (onFortDestroyed).
+   */
+  spawnFort(pos: THREE.Vector3, guns = 5, level = 2, facing?: number) {
+    let face = facing;
+    if (face === undefined) {
+      // Face the deepest water nearby.
+      let best = -Infinity;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const d = this.ctx.islands.depthAt(pos.x + Math.sin(a) * 200, pos.z + Math.cos(a) * 200);
+        if (d > best) { best = d; face = a; }
+      }
+    }
+    const f = new Fort(this.ctx, this.gunnery, pos, clamp(Math.round(guns), 1, 12), clamp(level, 1, 5), face ?? 0);
+    f.onDestroyed = (ft) => {
+      const byPlayer = ft.playerCredit > ft.maxHull * 0.25 || ft.lastAttacker?.faction === 'player';
+      const p = this.player;
+      if (p && ft.position.distanceTo(p.position) < 700) {
+        this.feedback.number(_v.copy(ft.position).setY(ft.position.y + 12), 'SILENCED!', 'word');
+        if (byPlayer) this.ctx.audio.play('crowd_cheer', { pos: p.position, volume: 0.8 });
+      }
+      this.onFortDestroyed?.(ft, byPlayer);
+    };
+    this.forts.push(f);
+    this.gunnery.targets.push(f);
+    return f;
+  }
+
+  /** Take a fort away (scene change). */
+  removeFort(f: Fort) {
+    const i = this.forts.indexOf(f);
+    if (i >= 0) this.forts.splice(i, 1);
+    const j = this.gunnery.targets.indexOf(f);
+    if (j >= 0) this.gunnery.targets.splice(j, 1);
+    if (this.lock === f) this.lock = null;
+    f.dispose();
+  }
+
+  /**
+   * A rival captain: a named ship with twice the hull, faster and better handled than her class, deadly aim, a name
+   * tag over her mastheads and the boss bar (hud.boss) while near. Strikes only when nearly sunk. onBossDefeated.
+   */
+  spawnBoss(cls: ShipClass, pos: THREE.Vector3, name: string, level = 4, faction: 'pirate' | 'navy' = 'pirate') {
+    const s = this.spawn(cls, faction, pos, Math.atan2(-pos.x, -pos.z), clamp(level, 1, 5));
+    s.boss = true;
+    s.name = name;
+    s.maxHull = s.hull = Math.round(s.maxHull * 2.2);
+    s.speedMul *= 1.22;
+    s.turnMul *= 1.3;
+    s.damageMul *= 1.25;
+    s.baseReload *= 0.8;
+    s.maxCrew = s.crew = Math.round(s.maxCrew * 1.5);
+    const ai = this.ais.get(s)!;
+    ai.nerve = 0.07;
+    ai.alert = 650;
+    this.feedback.tag(s, name);
+    return s;
+  }
+
   remove(ship: Ship) {
     const i = this.ships.indexOf(ship);
     if (i >= 0) this.ships.splice(i, 1);
@@ -244,6 +330,7 @@ export class Naval implements Tickable {
     if (this.boardable === ship) this.boardable = null;
     if (this.lock === ship) this.lock = null;
     if (this.boarding.target === ship || this.boarding.player === ship) this.boarding.release();
+    this.feedback.tag(ship, null);
     ship.dispose();
   }
 
@@ -287,12 +374,18 @@ export class Naval implements Tickable {
   private updateLock(p: Ship) {
     const cur = this.lock;
     const ok = (s: Ship) => s !== p && s.alive && !s.surrendered && !s.boarded && hostile(p, s) && s.position.distanceTo(p.position) < LOCK_RANGE;
-    let best: Ship | null = cur && ok(cur) ? cur : null;
+    const okFort = (f: Fort) => f.alive && f.position.distanceTo(p.position) < LOCK_RANGE;
+    let best: Foe | null = cur && (cur instanceof Ship ? ok(cur) : okFort(cur)) ? cur : null;
     let bd = best ? best.position.distanceTo(p.position) - 60 : Infinity;
     for (const s of this.ships) {
       if (s === best || !ok(s)) continue;
       const d = s.position.distanceTo(p.position);
       if (d < bd) { bd = d; best = s; }
+    }
+    for (const f of this.forts) {
+      if (f === best || !okFort(f)) continue;
+      const d = f.position.distanceTo(p.position) + 40; // ships first, at equal range
+      if (d < bd) { bd = d; best = f; }
     }
     this.lock = best;
   }
@@ -305,7 +398,7 @@ export class Naval implements Tickable {
       const tt = dist / (MUZZLE_SPEED * 0.9);
       t.velocity(_v).sub(p.velocity(_fp)).multiplyScalar(tt).add(t.position);
       const d = Math.hypot(_v.x - p.position.x, _v.z - p.position.z);
-      const elev = this.gunnery.elevationFor(d, 1) ?? 0.25;
+      const elev = this.gunnery.elevationFor(d, t instanceof Ship ? 1 : t.position.y + t.aimHeight * 0.6) ?? 0.25;
       const beam = side === 'left' ? Math.PI / 2 : -Math.PI / 2;
       const bearing = p.bearingTo(_v);
       const train = (bearing - beam) * (side === 'left' ? -1 : 1);
@@ -316,7 +409,7 @@ export class Naval implements Tickable {
   }
 
   /** The weight of a broadside: boom, shake, flash, rumble, and the broadside cam. */
-  private afterBroadside(p: Ship, side: Side, target: Ship | null) {
+  private afterBroadside(p: Ship, side: Side, target: Foe | null) {
     const { vfx, audio, engine } = this.ctx;
     vfx.shake?.(0.42);
     engine.input.rumble(0.7, 300);
@@ -343,10 +436,11 @@ export class Naval implements Tickable {
     for (const s of this.ships) s.fixed(dt);
     for (const ai of this.ais.values()) {
       if (ai.leader && ai.leader !== p) ai.leader = p;
-      if (ai.leader) ai.focus = this.lock;
+      if (ai.leader) ai.focus = this.lock instanceof Ship ? this.lock : null;
       ai.fixed(dt, p, this.notoriety, this.ships);
     }
     this.gunnery.fixed(dt);
+    for (const f of this.forts) f.fixed(dt, this.ships);
     this.muskets.fixed(dt, this.ships);
     this.boarding.fixed(dt);
     this.loot.fixed(dt);
@@ -370,6 +464,7 @@ export class Naval implements Tickable {
         this.ctx.audio.play('coins', { pos: l.pos });
       }
       this.checkBoarding(p);
+      this.lookout(dt, p);
     }
     if (this.fleet.enabled) this.runFleet(dt);
   }
@@ -388,6 +483,7 @@ export class Naval implements Tickable {
           if (byPlayer) { this.camera.glamour(s, p); this.ctx.audio.play('crowd_cheer', { pos: p!.position, volume: 0.8 }); }
         }
         this.onSinking?.(s, byPlayer);
+        if (s.boss && was !== 'struck') this.onBossDefeated?.(s);
       } else if (!was && s.surrendered) {
         this.seen.set(s, 'struck');
         if (near && s.faction !== 'player') {
@@ -395,6 +491,7 @@ export class Naval implements Tickable {
           if (hostile(p!, s)) hud.toast(`The ${s.name} strikes her colours! Come alongside and press F to board`, 'story', 4500);
         }
         this.onSurrender?.(s);
+        if (s.boss) this.onBossDefeated?.(s);
       }
     }
   }
@@ -458,6 +555,55 @@ export class Naval implements Tickable {
     }
   }
 
+  /** Hurdles: the lookout calls shoals under the bow, the ship scrapes a reef, fort guns and rival captains. */
+  private lookout(dt: number, p: Ship) {
+    this.shoalT -= dt;
+    this.scrapeT -= dt;
+    if (p.aground && Math.abs(p.speed) > 1 && this.scrapeT <= 0) {
+      this.scrapeT = 4;
+      this.hazard('reef', 'Aground on the reef! Hard over and get off her');
+    }
+    this.lookoutT -= dt;
+    if (this.lookoutT > 0) return;
+    this.lookoutT = 0.3;
+    const { islands } = this.ctx;
+    if (this.shoalT <= 0 && p.speed > 3 && !p.aground) {
+      // Sample a fan ahead of the bow out to 60 m.
+      let shoal = false;
+      for (let r = 15; r <= 60 && !shoal; r += 9) {
+        for (const off of [-0.25, 0, 0.25]) {
+          const a = p.heading + off;
+          if (islands.depthAt(p.position.x + Math.sin(a) * r, p.position.z + Math.cos(a) * r) < 4) { shoal = true; break; }
+        }
+      }
+      if (shoal) {
+        this.shoalT = 8;
+        this.ctx.audio.play('ship_bell', { pos: p.position, volume: 0.9 });
+        this.hazard('reef', 'Shoals ahead! Bear away!');
+      }
+    }
+    for (const f of this.forts) {
+      if (!f.alive || this.warned.has(f)) continue;
+      if (f.position.distanceTo(p.position) < FORT_RANGE + 60) { this.warned.add(f); this.hazard('fort', `${f.name}: her guns can reach you!`); }
+    }
+    let boss: Ship | null = null;
+    for (const s of this.ships) {
+      if (!s.boss || !s.alive || s.surrendered) continue;
+      const d = s.position.distanceTo(p.position);
+      if (d < 700) boss = s;
+      if (d < 600 && !this.warned.has(s)) { this.warned.add(s); this.hazard('rival', `${s.name} is hunting you!`); this.ctx.audio.play('drum_alert'); }
+    }
+    if (boss) { hud.set({ boss: { name: boss.name, hp: Math.round(boss.hull), maxHp: boss.maxHull } }); this.bossHud = true; }
+    else if (this.bossHud) { hud.set({ boss: null }); this.bossHud = false; }
+  }
+
+  private hazard(kind: HazardKind, text: string) {
+    if (this.onHazard) { this.onHazard(kind, text); return; }
+    hud.set({ hazard: { kind, text } });
+    if (this.hazardClear) clearTimeout(this.hazardClear);
+    this.hazardClear = setTimeout(() => { if (hud.get().hazard?.text === text) hud.set({ hazard: null }); }, 3500);
+  }
+
   private startBoarding(p: Ship, s: Ship) {
     this.boardable = null;
     this.controlsBeforeBoard = this.controls;
@@ -503,7 +649,7 @@ export class Naval implements Tickable {
       this.feedback.number(h.point, h.crit ? `${Math.round(h.damage)}!` : `${Math.max(1, Math.round(h.damage))}`, h.crit ? 'crit' : 'dealt');
       if (h.target === this.lock) this.feedback.pulse();
       if (h.crit) this.ctx.audio.play('explosion', { pos: h.point, volume: 0.6 });
-      hud.set({ hitMarker: { id: this.hitId++, damage: Math.round(h.damage), crit: h.crit, kill: h.target.hull <= 0 } });
+      hud.set({ hitMarker: { id: this.hitId++, damage: Math.round(h.damage), crit: h.crit, kill: h.target instanceof Ship ? h.target.hull <= 0 : !h.target.alive } });
     }
   }
 
@@ -558,15 +704,15 @@ export class Naval implements Tickable {
     if (p && p.alive && this.aiming) this.gunnery.showArc(p, this.aiming, this.camera.aimElevation, this.camera.aimTrain);
     else if (p && p.alive && lock && lockSide && ready && this.controls && !this.camera.inShot) this.showLockArc(p, lock, lockSide);
     else this.gunnery.hideArc();
-    this.feedback.lock(this.controls && p?.alive ? lock : null, ready);
+    this.feedback.lock(this.controls && p?.alive ? lock : null, lock instanceof Ship ? lock.design.L : lock ? lock.radius * 2 : 0, ready);
     this.feedback.update(dt);
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.1; this.pushHud(); }
   }
 
-  private showLockArc(p: Ship, t: Ship, side: Side) {
+  private showLockArc(p: Ship, t: Foe, side: Side) {
     const dist = t.position.distanceTo(p.position);
-    const elev = this.gunnery.elevationFor(dist, 1) ?? 0.25;
+    const elev = this.gunnery.elevationFor(dist, t instanceof Ship ? 1 : t.position.y + t.aimHeight * 0.6) ?? 0.25;
     const beam = side === 'left' ? Math.PI / 2 : -Math.PI / 2;
     const train = (p.bearingTo(t.position) - beam) * (side === 'left' ? -1 : 1);
     this.gunnery.showArc(p, side, elev, train);
@@ -587,7 +733,7 @@ export class Naval implements Tickable {
     const t = this.lock;
     hud.set({
       shipTarget: p && t ? {
-        name: t.name, cls: t.cls, faction: t.faction, hull: Math.round(t.hull), maxHull: t.maxHull, dist: Math.round(t.position.distanceTo(p.position)),
+        name: t.name, cls: t instanceof Ship ? t.cls : 'fort', faction: t.faction, hull: Math.round(t.hull), maxHull: t.maxHull, dist: Math.round(t.position.distanceTo(p.position)),
         side: Math.abs(p.bearingTo(t.position)) < 0.7 ? 'ahead' : this.sideOf(p, t.position), ready: p.reload[this.sideOf(p, t.position)] <= 0,
       } : null,
     });

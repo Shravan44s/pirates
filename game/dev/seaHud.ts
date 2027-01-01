@@ -12,6 +12,8 @@ export function seaHud() {
     <div data-k="bars2" style="position:absolute;left:0;right:0;bottom:0;height:0;background:#000;transition:height .4s"></div>
     <div data-k="ship" style="position:absolute;left:24px;bottom:22px;width:280px"></div>
     <div data-k="target" style="position:absolute;left:50%;top:18px;transform:translateX(-50%);text-align:center;width:340px"></div>
+    <div data-k="hazard" style="position:absolute;left:50%;top:28%;transform:translateX(-50%);font-size:26px;color:#ffcf70;letter-spacing:.04em"></div>
+    <div data-k="boss" style="position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:420px;text-align:center"></div>
     <div data-k="hit" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);font:900 44px sans-serif;color:#fff;opacity:0;transition:opacity .25s">+</div>`;
   document.body.appendChild(el);
   const q = (k: string) => el.querySelector<HTMLElement>(`[data-k="${k}"]`)!;
@@ -28,6 +30,9 @@ export function seaHud() {
     const t = h.shipTarget;
     q('target').innerHTML = t ? `<div style="font-size:18px">${t.name} <span style="opacity:.7">${t.dist} m · ${t.side === 'ahead' ? 'ahead (F)' : t.side === 'left' ? 'to port (Q)' : 'to starboard (E)'}</span></div>`
       + `<div style="height:8px;background:#0008;border:1px solid #f4e6c455;margin-top:4px"><div style="width:${Math.round((t.hull / t.maxHull) * 100)}%;height:100%;background:#d84a3a"></div></div>` : '';
+    q('hazard').textContent = h.hazard ? h.hazard.text : '';
+    const b = h.boss;
+    q('boss').innerHTML = b ? `<div style="font-size:18px;font-style:italic">${b.name}</div><div style="height:10px;background:#0008;border:1px solid #ffcf7088;margin-top:4px"><div style="width:${Math.round((b.hp / b.maxHp) * 100)}%;height:100%;background:#b8342a"></div></div>` : '';
     const m = h.hitMarker;
     if (m && m.id !== lastHit) {
       lastHit = m.id;

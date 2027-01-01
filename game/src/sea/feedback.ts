@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { float, length, smoothstep, sub, texture, uv, uniform } from 'three/tsl';
+import { clamp } from '../core/math';
 import { keepGBuffer } from '../render/shared';
 import type { Ship } from './ship';
 
@@ -22,7 +23,9 @@ export class HitFeedback {
   private ringT = 0;
   private lockT = 0;
 
-  constructor(scene: THREE.Scene, private camera: THREE.Camera) {
+  private readonly tags = new Map<Ship, { sprite: THREE.Sprite; mat: THREE.SpriteNodeMaterial; tex: THREE.CanvasTexture }>();
+
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera) {
     for (let i = 0; i < POOL; i++) {
       const canvas = document.createElement('canvas');
       canvas.width = 256; canvas.height = 96;
@@ -81,13 +84,39 @@ export class HitFeedback {
   }
 
   /** Show the lock ring round `target` (null hides it); `ready` = a loaded broadside bears on it. */
-  lock(target: Ship | null, ready: boolean) {
+  lock(target: { readonly position: THREE.Vector3; readonly alive: boolean } | null, size: number, ready: boolean) {
     if (!target || !target.alive) { this.ring.visible = false; return; }
     this.ring.visible = true;
-    const r = target.design.L * 0.75 + 6;
-    this.ring.position.set(target.model.root.position.x, 0.35, target.model.root.position.z);
+    const r = size * 0.75 + 6;
+    this.ring.position.set(target.position.x, 0.35, target.position.z);
     this.ring.scale.setScalar(r * (1 + 0.03 * Math.sin(this.lockT * 6)));
     this.ringColor.value.setRGB(ready ? 1 : 0.9, ready ? 0.3 : 0.75, ready ? 0.12 : 0.45);
+  }
+
+  /** A name tag that rides above a ship's mastheads (a rival captain); null text removes it. */
+  tag(ship: Ship, text: string | null) {
+    const old = this.tags.get(ship);
+    if (old) { old.sprite.removeFromParent(); old.mat.dispose(); old.tex.dispose(); this.tags.delete(ship); }
+    if (!text) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 96;
+    const c = canvas.getContext('2d')!;
+    c.font = "700 italic 50px Georgia, 'Times New Roman', serif";
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 9;
+    c.strokeStyle = 'rgba(20,8,4,0.9)'; c.strokeText(text, 256, 50);
+    c.fillStyle = '#ffcf70'; c.fillText(text, 256, 50);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+    const t = texture(tex);
+    mat.colorNode = t.rgb.mul(1.8);
+    mat.opacityNode = t.a;
+    mat.mrtNode = keepGBuffer();
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 19;
+    sprite.frustumCulled = false;
+    this.scene.add(sprite);
+    this.tags.set(ship, { sprite, mat, tex });
   }
 
   /** Flash the lock ring (a hit). */
@@ -98,6 +127,14 @@ export class HitFeedback {
     this.ringT = Math.max(0, this.ringT - dt * 3);
     this.ringPulse.value = this.ringT;
     const cam = this.camera.position;
+    for (const [ship, t] of this.tags) {
+      if (!ship.model.root.parent || ship.sunk) { this.tag(ship, null); continue; }
+      const top = ship.model.kit.top;
+      t.sprite.position.set(ship.model.root.position.x, ship.model.root.position.y + top + 4, ship.model.root.position.z);
+      const d = t.sprite.position.distanceTo(cam);
+      const sc = clamp(d * 0.09, 8, 60);
+      t.sprite.scale.set(sc, sc * 0.1875, 1);
+    }
     for (const n of this.nums) {
       if (!n.sprite.visible) continue;
       n.t += dt;
@@ -115,6 +152,7 @@ export class HitFeedback {
 
   dispose() {
     for (const n of this.nums) { n.sprite.removeFromParent(); n.mat.dispose(); n.tex.dispose(); }
+    for (const s of [...this.tags.keys()]) this.tag(s, null);
     this.ring.removeFromParent();
     this.ring.geometry.dispose();
   }
