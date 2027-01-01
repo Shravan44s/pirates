@@ -1,6 +1,6 @@
 import { GalleonArt } from './GalleonArt';
 
-export type SceneKind = 'hero' | 'sea' | 'story' | 'land' | 'treasure' | 'port' | 'characters' | 'ship';
+export type SceneKind = 'hero' | 'sea' | 'story' | 'land' | 'treasure' | 'port' | 'characters' | 'ship' | 'portrait' | 'villain';
 
 /**
  * Painted colour plates that stand in for the game's renders until they exist (and under them while they load): a sky,
@@ -164,6 +164,20 @@ const PLATES: Record<SceneKind, () => React.ReactNode> = {
           <path d={`M${x} ${650 + (y % 20)} v 120`} stroke="#ffb45a" strokeWidth="3" opacity="0.25" />
         </g>
       ))}
+    </>
+  ),
+  portrait: () => (
+    <>
+      <Sky id="p-por" stops={[[0, '#0d1d22'], [0.7, '#173138'], [1, '#081114']]} />
+      <Glow x={1050} y={300} r={700} color="#ffae60" o={0.35} />
+      <Figure x={800} s={2.3} tone="#040607" />
+    </>
+  ),
+  villain: () => (
+    <>
+      <Sky id="p-vil" stops={[[0, '#1a0a0a'], [0.7, '#2c1010'], [1, '#0c0505']]} />
+      <Glow x={560} y={280} r={700} color="#ff5a3a" o={0.3} />
+      <Figure x={800} s={2.3} tone="#050304" />
     </>
   ),
   characters: () => (

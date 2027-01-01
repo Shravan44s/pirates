@@ -1,51 +1,47 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/site/PageShell';
-import { Controls } from '@/components/guide/Controls';
-import { Reveal } from '@/components/site/Reveal';
+import { ControlsGuide } from '@/components/guide/Controls';
+import { Rise } from '@/components/site/Panel';
 import { Icon } from '@/components/ui/Icon';
 
-export const metadata: Metadata = { title: 'How to play', description: 'Controls for keyboard and mouse, gamepad and touch, and tips for new captains.' };
+export const metadata: Metadata = { title: 'How to play', description: 'Controls for keyboard and mouse, gamepad and touch: sailing, fighting, shooting, reloading and digging for treasure.' };
 
 const TIPS = [
-  { icon: 'wind', title: 'Sail with the wind', body: 'Wind over your stern quarter is fastest. Head straight into it and you will barely move.' },
-  { icon: 'cannon', title: 'Broadsides, not bows', body: 'Your guns fire sideways. Turn to bring one side to bear, fire, then turn to use the other while the first reloads.' },
-  { icon: 'chest', title: 'Treasure is heavy', body: 'Carrying a chest slows you and keeps your hands full. Clear the path back to the boat first.' },
-  { icon: 'map', title: 'Tap the chart', body: 'Open the map and tap the sea to set a course. Tap an island for its dangers and harbours.' },
+  { icon: 'wind', title: 'Sails are speed', body: 'Three sail levels. Full sails to chase or run, half sails to turn tight in a fight.' },
+  { icon: 'cannon', title: 'Side-on to shoot', body: 'Guns fire from the sides. Fire one side, turn, and fire the other while the first reloads.' },
+  { icon: 'reload', title: 'Reload in cover', body: 'The flintlock holds one shot. Fire, step back behind your blade, and reload.' },
+  { icon: 'target', title: 'Hot or cold', body: 'Inside the map’s circle the gauge burns hotter as you near the chest. Dig where it is hottest.' },
 ];
 
 export default function GuidePage() {
   return (
-    <PageShell kicker="How to play" title="The captain's handbook" intro="Pirates plays with a keyboard and mouse, a gamepad, or your thumbs. Pick yours.">
-      <Reveal>
-        <div className="glass rounded-[28px] p-5 sm:p-8">
-          <Controls />
-        </div>
-      </Reveal>
-      <div className="mt-12 grid gap-4 sm:grid-cols-2">
+    <PageShell kicker="How to play" title={<>The captain&apos;s <span className="text-gilt">handbook</span></>} img={['/media/land.jpg', '/media/sea.jpg']} kind="land" intro="Keyboard and mouse, a gamepad, or your thumbs. Pick yours below and see exactly what to press at sea, on land, in a fight and when you dig.">
+      <ControlsGuide />
+
+      <div className="mt-24 grid gap-px overflow-hidden rounded-xl bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-4">
         {TIPS.map((t, i) => (
-          <Reveal key={t.title} delay={i * 0.06}>
-            <div className="glass flex h-full gap-4 rounded-[22px] p-5">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gold/10 text-gold-bright ring-1 ring-gold/30"><Icon name={t.icon} size={22} /></span>
-              <div>
-                <h3 className="font-engraved text-lg font-bold text-parchment">{t.title}</h3>
-                <p className="mt-1 text-sm leading-relaxed text-parchment/65">{t.body}</p>
-              </div>
-            </div>
-          </Reveal>
+          <Rise key={t.title} delay={i * 0.06} className="bg-ink p-6">
+            <span className="text-gold-bright"><Icon name={t.icon} size={26} /></span>
+            <h3 className="engraved-label mt-4 text-[15px] text-parchment">{t.title}</h3>
+            <p className="mt-1.5 text-[14px] leading-relaxed text-parchment/65">{t.body}</p>
+          </Rise>
         ))}
       </div>
-      <Reveal className="mt-12">
-        <div className="parchment rounded-[28px] p-6 sm:p-8">
-          <h2 className="font-display text-3xl text-[#2b1d0e]">Full screen on phones</h2>
-          <ul className="mt-3 space-y-2 text-[14.5px] text-[#3b2812]">
-            <li><b>Android:</b> tap anywhere in the game and it goes full screen and turns to landscape. The full screen button sits top right.</li>
-            <li><b>iPhone and iPad:</b> Safari cannot make a page full screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>, and open Pirates from its icon.</li>
-            <li><b>Held upright?</b> The game turns itself on its side so it always fills the screen.</li>
-          </ul>
-          <Link href="/play" className="mt-6 inline-flex rounded-full bg-[#2b1d0e] px-7 py-3 font-engraved text-sm font-bold tracking-[0.14em] text-gold-bright">PLAY NOW</Link>
+
+      <Rise className="mt-16">
+        <div className="grid gap-6 rounded-xl bg-white/[0.03] p-6 ring-1 ring-white/[0.08] sm:p-10 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <h2 className="headline text-[36px] text-parchment">Full screen on phones</h2>
+            <ul className="mt-3 space-y-2 text-[14.5px] leading-relaxed text-parchment/75">
+              <li><b className="text-parchment">Android:</b> tap anywhere in the game and it goes full screen. The full screen button sits top right.</li>
+              <li><b className="text-parchment">iPhone and iPad:</b> tap <b>Share</b>, then <b>Add to Home Screen</b>, and open Pirates from its icon.</li>
+              <li><b className="text-parchment">Held upright?</b> The game turns itself on its side so it always fills the screen.</li>
+            </ul>
+          </div>
+          <Link href="/play" className="btn-gold h-14 px-9 text-[16px]">Play free</Link>
         </div>
-      </Reveal>
+      </Rise>
     </PageShell>
   );
 }

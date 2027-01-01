@@ -51,6 +51,9 @@ const P: Record<string, React.ReactNode> = {
   eye: (<><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>),
   share: (<><path d="M12 15V3.5M8 7.5l4-4 4 4" /><path d="M7 11H5.5v9.5h13V11H17" /></>),
   plusSquare: (<><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8.5v7M8.5 12h7" /></>),
+  reload: (<><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4.5v4h-4" /><circle cx="12" cy="12" r="2.4" /></>),
+  skip: (<><path d="M4 5.5v13l8-6.5z" /><path d="M12 5.5v13l8-6.5z" /><path d="M21 5v14" /></>),
+  xmark: (<><path d="M6 6l12 12M18 6 6 18" strokeWidth="2.6" /><circle cx="12" cy="12" r="10" opacity=".35" strokeDasharray="2 3" /></>),
   rotate: (<><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M2.5 14A9.5 9.5 0 0 0 9 21.2M21.5 10A9.5 9.5 0 0 0 15 2.8" /><path d="M7 20l2 1.2-1 2M17 4l-2-1.2 1-2" /></>),
 };
 

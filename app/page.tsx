@@ -2,121 +2,151 @@ import Link from 'next/link';
 import { Hero } from '@/components/site/Hero';
 import { Nav } from '@/components/site/Nav';
 import { Footer } from '@/components/site/Footer';
-import { Reveal } from '@/components/site/Reveal';
-import { DigArt, FightArt, SailArt, UpgradeArt } from '@/components/site/FeatureArt';
+import { Panel, Rise } from '@/components/site/Panel';
+import { Characters } from '@/components/site/Characters';
+import { HowToPlay, MapCard, ShipPicker } from '@/components/site/Sections';
+import { CineMedia, Grade } from '@/components/site/CineMedia';
 import { ReachMap } from '@/components/site/ReachMap';
-import { SHIPS, UPGRADES } from '@game/story/data';
+import { Icon } from '@/components/ui/Icon';
+import { STORY } from '@game/game/operations';
+import { ISLANDS } from '@game/story/data';
 
-const PILLARS = [
-  {
-    key: 'sail',
-    kicker: 'Sail',
-    title: 'Read the wind',
-    body: 'Set three sail levels, ride the swell and chart a course with a single tap on the map. Day turns to night, fog rolls in, storms break over a living sea.',
-    facts: ['Wind and momentum', 'Day, night and four kinds of weather', 'Tap the chart to set a course'],
-    Art: SailArt,
-    tint: 'from-[#0f3a46] to-[#0a1a22]',
-  },
-  {
-    key: 'fight',
-    kicker: 'Fight',
-    title: 'Give them a broadside',
-    body: 'Fire port and starboard guns, switch to chain, grape or fire shot, and board a beaten ship for her cargo. Ashore, duel the Armada with cutlass, flintlock and powder bombs.',
-    facts: ['Round, chain, grape and fire shot', 'Masts fall, fires spread', 'Block, riposte and dodge on land'],
-    Art: FightArt,
-    tint: 'from-[#4a1d18] to-[#140b0c]',
-  },
-  {
-    key: 'dig',
-    kicker: 'Dig',
-    title: 'Where X marks nothing',
-    body: 'Follow torn maps, landmarks and a cursed compass that warms near buried gold. Hold to dig, haul the chest back to your ship, and pray the navy has not seen you.',
-    facts: ['Map clues and landmarks', 'A compass that burns near treasure', 'Carry it home, or lose it'],
-    Art: DigArt,
-    tint: 'from-[#4d3a16] to-[#15100a]',
-  },
-  {
-    key: 'upgrade',
-    kicker: 'Upgrade',
-    title: "From sloop to Man-o'-War",
-    body: `Spend gold, jewels and diamonds on ${Object.keys(SHIPS).length} ships and ${Object.keys(UPGRADES).length} upgrade tracks. Copper-sheathe your hull, ship master gunners, and become the terror of the Reach.`,
-    facts: Object.values(SHIPS).map((s) => s.name),
-    Art: UpgradeArt,
-    tint: 'from-[#1d2a4a] to-[#0a0e18]',
-  },
+const ic = (name: string) => <Icon name={name} size={18} />;
+
+const ACTS = [
+  { act: 'Act I', title: 'Marooned', body: 'Learn to sail, fight and dig. Find your first gold and a crew.' },
+  { act: 'Act II', title: 'War for the Reach', body: 'Raid silver convoys, break blockades and storm Fort Sovereign.' },
+  { act: 'Act III', title: 'The Drowned Crown', body: 'Storm season. One last battle, one last dig, in the eye of the hurricane.' },
 ];
 
 export default function Home() {
   return (
     <main className="relative overflow-x-clip bg-ink">
       <Nav />
-      <Hero />
+      <Hero missions={STORY.length} />
+      <HowToPlay />
 
-      {/* premise */}
-      <section className="relative px-6 pb-10 pt-16 sm:px-10 sm:pt-24">
-        <Reveal className="mx-auto max-w-3xl text-center">
-          <p className="engraved-label text-xs text-gold/80">Act I · Marooned</p>
-          <p className="mt-6 font-engraved text-[1.45rem] leading-snug text-parchment sm:text-[2rem]">
-            Admiral Hale&apos;s Iron Armada has come for the islands and their gold. You have a leaky sloop, three loyal hands and
-            one torn piece of a map.
-          </p>
-          <div className="rule-diamond mx-auto mt-10 max-w-xs">
-            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 0 L10 5 L5 10 L0 5 Z" fill="currentColor" /></svg>
-          </div>
-        </Reveal>
-      </section>
+      <Panel
+        id="story"
+        n="01"
+        kicker="The story"
+        kind="story"
+        img={['/media/port.jpg']}
+        title={<>The Armada wants the gold. <span className="text-gilt">You want the Crown.</span></>}
+        body={
+          <>
+            <p>
+              The Gilded Reach is a chain of islands where the old pirate kings buried their hoards. Admiral Edric Hale and his Iron Armada have
+              come to take it all. You are a marooned quartermaster with a leaky sloop, three loyal hands and a torn piece of a map to the
+              greatest hoard of all: the Drowned Crown.
+            </p>
+          </>
+        }
+        aside={
+          <ol className="grid gap-px overflow-hidden rounded-lg bg-white/10 md:w-[380px]">
+            {ACTS.map((a) => (
+              <li key={a.act} className="bg-black/55 p-5 backdrop-blur-md">
+                <p className="engraved-label text-[11px] text-gold-bright">{a.act}</p>
+                <p className="headline mt-1 text-[28px] text-parchment">{a.title}</p>
+                <p className="mt-1 text-[13.5px] leading-snug text-parchment/70">{a.body}</p>
+              </li>
+            ))}
+          </ol>
+        }
+      />
 
-      {/* the four pillars */}
-      <section className="relative mx-auto flex max-w-7xl flex-col gap-24 px-6 py-16 sm:gap-32 sm:px-10 sm:py-24">
-        {PILLARS.map((p, i) => (
-          <article key={p.key} className={`grid items-center gap-10 md:grid-cols-2 md:gap-16 ${i % 2 ? 'md:[&>*:first-child]:order-2' : ''}`}>
-            <Reveal>
-              <div className={`grain relative aspect-[5/4] overflow-hidden rounded-[32px] bg-gradient-to-br ${p.tint} ring-1 ring-gold/15`}>
-                <div className="absolute inset-0" style={{ background: 'radial-gradient(60% 55% at 50% 55%, rgba(232,182,76,.16), transparent 70%)' }} />
-                <div className="absolute inset-[12%]"><p.Art /></div>
-                <span className="absolute left-6 top-5 font-display text-6xl text-gold/15 sm:text-7xl">{String(i + 1).padStart(2, '0')}</span>
-              </div>
-            </Reveal>
-            <Reveal delay={0.12}>
-              <p className="engraved-label text-xs font-semibold text-gold">{p.kicker}</p>
-              <h2 className="mt-3 font-display text-5xl leading-[0.95] text-parchment sm:text-6xl">{p.title}</h2>
-              <p className="mt-6 max-w-lg text-base leading-relaxed text-parchment/75 sm:text-lg">{p.body}</p>
-              <ul className="mt-7 flex flex-wrap gap-2">
-                {p.facts.map((f) => (
-                  <li key={f} className="rounded-full border border-gold/20 bg-gold/[0.06] px-3.5 py-1.5 text-xs text-parchment/80">{f}</li>
-                ))}
-              </ul>
-            </Reveal>
-          </article>
-        ))}
-      </section>
+      <Panel
+        id="sea"
+        n="02"
+        kicker="Sea battles"
+        kind="sea"
+        img="/media/sea.jpg"
+        video="/media/sea.webm"
+        align="right"
+        title="Broadsides at full sail"
+        body="Raise the sails and your ship flies. Swing her side-on to the enemy and fire every gun on that side. Chain shot shreds sails, grape clears decks, fire shot burns them. Beat a ship, then board her for the cargo."
+        facts={[{ icon: ic('cannon'), label: 'Four kinds of shot' }, { icon: ic('fire'), label: 'Masts fall, fires spread' }, { icon: ic('swords'), label: 'Board and plunder' }, { icon: ic('wind'), label: 'Wind, storms, day and night' }]}
+      />
 
-      {/* the chart */}
-      <section className="relative px-4 py-16 sm:px-10 sm:py-24">
-        <Reveal className="mx-auto max-w-3xl text-center">
-          <p className="engraved-label text-xs text-gold/80">The world</p>
-          <h2 className="mt-3 font-display text-5xl text-parchment sm:text-6xl">Eight islands. One crown.</h2>
-          <p className="mx-auto mt-5 max-w-xl text-parchment/70">
-            From the white sands of Gull&apos;s Rest to the cliffs inside Storm&apos;s Eye, every island hides a hoard, a fort or a trap.
-          </p>
-        </Reveal>
-        <Reveal className="mx-auto mt-12 max-w-6xl" delay={0.1}>
-          <ReachMap />
-        </Reveal>
+      <Panel
+        id="land"
+        n="03"
+        kicker="Land fights"
+        kind="land"
+        img="/media/land.jpg"
+        video="/media/land.webm"
+        title="Row ashore. Draw steel."
+        body="Every island has a camp of Armada marines or rival cutthroats guarding the gold. Cut through them with cutlass combos, block and dodge, shoot the flintlock and reload under fire, and throw powder bombs into the crowd."
+        facts={[{ icon: ic('cutlass'), label: 'Cutlass combos' }, { icon: ic('pistol'), label: 'Flintlock and reload' }, { icon: ic('bomb'), label: 'Powder bombs' }, { icon: ic('block'), label: 'Block and dodge' }]}
+      />
+
+      <Panel
+        id="treasure"
+        n="04"
+        kicker="Treasure hunts"
+        kind="treasure"
+        img="/media/treasure.jpg"
+        video="/media/treasure.webm"
+        align="right"
+        tall
+        title="X never marks the spot"
+        body="Every map shows an island, its landmarks and a circle the chest is buried in. Read the clue, walk the circle and watch the gauge: it burns hotter as you close in. Hold to dig, then carry the chest back to your ship."
+        facts={[{ icon: ic('map'), label: 'Maps and clues' }, { icon: ic('target'), label: 'Hot or cold' }, { icon: ic('shovel'), label: 'Dig it up' }, { icon: ic('chest'), label: 'Carry it home' }]}
+        aside={<MapCard />}
+      />
+
+      <Panel
+        id="ship"
+        n="05"
+        kicker="Your ship"
+        kind="ship"
+        img={['/media/ship.jpg', '/media/hero.jpg']}
+        position="50% 60%"
+        title={<>From leaky sloop to <span className="text-gilt">Man-o&apos;-War</span></>}
+        body="Every chest you dig and every ship you sink pays for something. Buy bigger ships, plate the hull, fit faster sails and heavier guns, hire more crew, and sharpen your own blade and pistols."
+        aside={<ShipPicker />}
+      />
+
+      <Characters />
+
+      {/* the Reach */}
+      <section id="reach" className="relative bg-ink px-5 py-24 sm:px-10 sm:py-32 lg:px-16">
+        <div className="mx-auto grid max-w-[1500px] items-center gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <Rise>
+            <p className="engraved-label flex items-center gap-3 text-[13px] text-gold-bright"><span className="num text-parchment/50">07</span><span className="h-px w-8 bg-gold/70" />The Reach</p>
+            <h2 className="headline mt-4 text-[clamp(3rem,8vw,6.5rem)] text-parchment">Eight islands. One crown.</h2>
+            <ul className="mt-8 divide-y divide-white/[0.07] border-y border-white/[0.07]">
+              {ISLANDS.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-4 py-2.5">
+                  <span>
+                    <span className="engraved-label text-[14px] text-parchment">{i.name}</span>
+                    <span className="ml-3 text-[13px] text-parchment/55 max-sm:hidden">{i.blurb}</span>
+                  </span>
+                  <span className="flex shrink-0 gap-1" aria-label={`Danger ${i.danger} of 5`}>
+                    {Array.from({ length: 5 }, (_, k) => <span key={k} className={`h-1.5 w-3.5 rounded-full ${k < i.danger ? 'bg-coral' : 'bg-white/12'}`} />)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Rise>
+          <Rise delay={0.12}><ReachMap /></Rise>
+        </div>
       </section>
 
       {/* closing call */}
-      <section className="relative overflow-hidden px-6 py-24 text-center sm:py-32">
-        <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(50% 60% at 50% 100%, rgba(232,140,60,.25), transparent 70%)' }} />
-        <Reveal className="relative mx-auto max-w-2xl">
-          <img src="/emblem.svg" alt="" width={120} height={120} className="mx-auto h-28 w-28 drop-shadow-[0_10px_40px_rgba(232,182,76,.3)]" />
-          <h2 className="mt-8 font-display text-5xl text-gilt sm:text-7xl">The tide waits for no one</h2>
-          <p className="mx-auto mt-5 max-w-md text-parchment/70">Play as a guest right now. Sign in later and your captain, ships and gold come with you.</p>
-          <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-            <Link href="/play" className="btn-gold px-12 py-4 text-lg">Set sail</Link>
-            <Link href="/guide" className="btn-ghost px-6 py-3 text-xs">How to play</Link>
+      <section className="relative flex min-h-[80svh] items-center overflow-hidden">
+        <CineMedia kind="hero" img={['/media/sea.jpg', '/media/hero.jpg']} position="50% 50%" />
+        <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(180deg, #07090c 0%, rgba(7,9,12,.55) 35%, rgba(7,9,12,.7) 100%)' }} />
+        <Grade />
+        <Rise className="relative mx-auto max-w-3xl px-5 text-center">
+          <h2 className="headline text-[clamp(3.2rem,10vw,8rem)] text-parchment">The tide waits <span className="text-gilt">for no one</span></h2>
+          <p className="mx-auto mt-5 max-w-md text-[16px] text-parchment/75">Play as a guest right now. Sign in later and your captain, ships and gold come with you.</p>
+          <div className="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row">
+            <Link href="/play" className="btn-gold h-16 px-10 text-[18px]">Play free in your browser</Link>
+            <Link href="/guide" className="btn-ghost h-12 px-6 text-[13px]">How to play</Link>
           </div>
-        </Reveal>
+          <p className="mt-4 text-[13px] text-parchment/55">Works on phone and laptop. No download.</p>
+        </Rise>
       </section>
       <Footer />
     </main>
