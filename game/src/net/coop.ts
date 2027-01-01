@@ -506,7 +506,7 @@ export class Coop implements Tickable {
       const cap = m.me ? null : this.peers.get(m.id)?.cap ?? null;
       const where: CoopPlayer['where'] = m.me ? this.mode() : !m.playing ? 'lobby' : cap?.mode === 'lobby' ? 'lobby' : cap?.mode ?? 'sea';
       let hp = 0, maxHp = 0;
-      if (m.me) {
+      if (where === 'lobby' || where === 'title') { /* no health before setting sail */ } else if (m.me) {
         if (me && (where === 'land' || where === 'dead')) { hp = me.hp; maxHp = me.maxHp; }
         else if (myShip) { hp = myShip.hull; maxHp = myShip.maxHull; }
       } else if (cap?.body && (where === 'land' || where === 'dead')) { hp = cap.body.hp; maxHp = cap.body.maxHp; }

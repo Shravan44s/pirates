@@ -26,6 +26,19 @@ import { Coop } from '@game/net/coop';
 import { LocalTransport, SupabaseTransport, type Transport } from '@game/net/transport';
 import { createClient } from '@supabase/supabase-js';
 
+const seaHome = new THREE.Vector3();
+
+/** The nearest point to (x, z) with at least 40 m of water under it (the real archipelago has shoals everywhere). */
+function deep(islands: IslandsAPI, x: number, z: number) {
+  for (let r = 0; r < 3000; r += 60) {
+    for (let a = 0; a < Math.PI * 2; a += r ? 30 / r : 7) {
+      const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (islands.depthAt(px, pz) > 40 && islands.depthAt(px + 60, pz) > 30 && islands.depthAt(px - 60, pz) > 30 && islands.depthAt(px, pz + 60) > 30 && islands.depthAt(px, pz - 60) > 30) return new THREE.Vector3(px, 0, pz);
+    }
+  }
+  return new THREE.Vector3(x, 0, z);
+}
+
 export default async function coopBench(engine: Engine, params: URLSearchParams) {
   const sea = params.get('sea') === '1';
   const name = params.get('name') ?? (params.get('auto') === 'join' ? 'Bonny' : 'Anne');
@@ -71,7 +84,8 @@ export default async function coopBench(engine: Engine, params: URLSearchParams)
     const isl = new Islands(engine.scene, engine.physics, engine.quality, env, engine.camera);
     islands = isl;
     naval = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands: isl }));
-    const s = naval.spawnPlayer('sloop', new THREE.Vector3(0, 0, 0), 0.3);
+    seaHome.copy(deep(isl, 0, 0));
+    const s = naval.spawnPlayer('sloop', seaHome.clone(), 0.3);
     s.sailLevel = 1;
     hud.set({ mode: 'sea' });
   }
@@ -91,11 +105,12 @@ export default async function coopBench(engine: Engine, params: URLSearchParams)
       land.player.teleport(p, 0);
     }
     if (naval?.player && slot > 0) {
-      // A guest's sloop appears abeam of the host's.
-      const s = naval.spawnPlayer('sloop', new THREE.Vector3(spot.x + 45 * slot, 0, spot.z - 20 * slot), 0.3);
-      s.sailLevel = 1;
+      // A guest's sloop appears abeam of the host's, in deep water.
+      const s = naval.spawnPlayer('sloop', deep(islands, spot.x + 45 * slot, spot.z - 20 * slot), 0.3);
+      s.sailLevel = target ? 0 : 1;
+      s.anchored = target;
     }
-    if (coop.canSpawnWorld()) spawnWorld();
+    if (coop.canSpawnWorld()) spawnWorld(spot);
   };
   coop.onHostChanged = (host) => { if (host) log.push('became host'); };
   let kills = 0, killsMine = 0;
@@ -103,13 +118,21 @@ export default async function coopBench(engine: Engine, params: URLSearchParams)
   if (land) land.onEnemyKilled = () => { kills++; };
   const log: string[] = [];
 
-  function spawnWorld() {
+  // ?target=1: a captain-less brig lies 90 m off the first guest's port side (a sure target for the robot test).
+  const target = params.get('target') === '1';
+  function spawnWorld(spot: { x: number; z: number }) {
+    if (naval && target) {
+      const g = deep(islands, spot.x + 45, spot.z - 20);
+      const h = 0.3;
+      naval.spawn('brigantine', 'navy', new THREE.Vector3(g.x + Math.cos(h) * 90, 0, g.z - Math.sin(h) * 90), h, 1, { ai: false });
+      return;
+    }
     if (land) {
       land.spawnEnemies(camp, Number(params.get('n') ?? 3), 'marine', Number(params.get('level') ?? 1));
     }
     if (naval) {
-      naval.spawn('brigantine', 'navy', new THREE.Vector3(160, 0, 330), Math.PI + 0.4, 1);
-      naval.spawn('brigantine', 'navy', new THREE.Vector3(-260, 0, 420), Math.PI - 0.3, 1);
+      naval.spawn('brigantine', 'navy', deep(islands, seaHome.x + 160, seaHome.z + 330), Math.PI + 0.4, 1);
+      naval.spawn('brigantine', 'navy', deep(islands, seaHome.x - 260, seaHome.z + 420), Math.PI - 0.3, 1);
     }
   }
 
@@ -159,12 +182,12 @@ export default async function coopBench(engine: Engine, params: URLSearchParams)
         code: c?.code ?? null, phase: c?.phase, host: c?.host, error: c?.error, started, kills, killsMine, log,
         players: c?.players.map((p) => ({ name: p.name, where: p.where, hp: p.hp, ping: p.ping, host: p.host, ready: p.ready })),
         me: me ? { pos: r(me.pos), hp: Math.round(me.hp), camYaw: +me.camera.yaw.toFixed(3), deaths, minHp } : null,
-        ship: naval?.player ? { pos: r(naval.player.position), hull: Math.round(naval.player.hull) } : null,
+        ship: naval?.player ? { pos: r(naval.player.position), hull: Math.round(naval.player.hull), fires: naval.player.fires.length, aground: naval.player.aground, speed: +naval.player.speed.toFixed(1), sail: naval.player.sailLevel, anchored: naval.player.anchored } : null,
         remotes: lnet ? [...lnet.captains.values()].filter((x) => x.onLand).map((x) => r(x.pos)) : [],
         remoteShips: naval ? naval.ships.filter((s) => s.faction === 'player' && s !== naval!.player).map((s) => ({ pos: r(s.position), hull: Math.round(s.hull) })) : [],
         enemies: land ? land.enemies.map((e) => ({ hp: Math.round(e.hp), mode: e.mode, pos: r(e.pos) })) : [],
         puppets: lnet ? [...lnet.puppets.entries()].map(([id, p]) => ({ id, hp: Math.round(p.hp), dead: p.dead, pos: r(p.pos) })) : [],
-        ships: naval ? naval.ships.filter((s) => s.faction !== 'player').map((s) => ({ id: s.id, cls: s.cls, hull: Math.round(s.hull), sinking: s.sinking, pos: r(s.position) })) : [],
+        ships: naval ? naval.ships.filter((s) => s.faction !== 'player').map((s) => ({ id: s.id, cls: s.cls, hull: Math.round(s.hull), maxHull: s.maxHull, sinking: s.sinking, pos: r(s.position) })) : [],
         stats: coop.stats ? { ...coop.stats } : null,
         counters: JSON.parse(JSON.stringify(coop.counters)),
       };

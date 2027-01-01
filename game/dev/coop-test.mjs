@@ -16,7 +16,7 @@ const net = arg('net', 'local');
 const sea = flag('sea');
 const soak = Number(arg('soak', '0'));
 const extra = net === 'supabase' ? `&net=supabase&sbUrl=${encodeURIComponent(arg('sbUrl', ''))}&sbKey=${encodeURIComponent(arg('sbKey', ''))}` : '';
-const base = `http://127.0.0.1:${port}/dev/?m=coop&fixedres&q=medium${sea ? '&sea=1' : ''}${extra}`;
+const base = `http://127.0.0.1:${port}/dev/?m=coop&fixedres&q=medium${sea ? '&sea=1&target=1' : ''}${extra}`;
 fs.mkdirSync(out, { recursive: true });
 
 const results = { checks: {}, notes: [] };
@@ -197,8 +197,8 @@ try {
     results.final = { B: (await state(B)).stats, C: (await state(C)).stats };
   } else {
     const a0 = await waitFor(A, (s) => s.remoteShips.length === 1, 8000);
-    const b0 = await waitFor(B, (s) => s.remoteShips.length === 1 && s.ships.length >= 2, 8000);
-    check('each sees the other ship and B has the host ships', a0.remoteShips.length === 1 && b0.remoteShips.length === 1 && b0.ships.length === 2, { a: a0.remoteShips, b: b0.remoteShips, bShips: b0.ships });
+    const b0 = await waitFor(B, (s) => s.remoteShips.length === 1 && s.ships.length >= 1, 8000);
+    check('each sees the other ship and B has the host ships', a0.remoteShips.length === 1 && b0.remoteShips.length === 1 && b0.ships.length >= 1, { a: a0.remoteShips, b: b0.remoteShips, bShips: b0.ships });
     await holdKeys(A, ['KeyW'], 300);
     await sleep(4000);
     await shot(A, 'sea-A');
@@ -211,6 +211,23 @@ try {
     const af = await state(A), bf = await state(B);
     check('B broadside replayed on A', (af.counters.recv.f ?? 0) > 0, { bSent: bf.counters.sent, aRecv: af.counters.recv });
     await shot(A, 'sea-A2');
+    // The brigs close in; B fires both broadsides (real Q / E) until its balls strike a host ship.
+    const t0 = Date.now();
+    let hits = 0;
+    while (Date.now() - t0 < 45000 && hits < 2) {
+      const s = await state(B);
+      const d = Math.min(...s.ships.map((x) => Math.hypot(x.pos[0] - s.ship.pos[0], x.pos[1] - s.ship.pos[1])));
+      if (process.env.DEBUG) console.log("d", Math.round(d), JSON.stringify(s.ship), JSON.stringify(s.remoteShips), s.ships.map((x) => x.pos + ":" + x.hull).join(" "));
+      if (d < 260) { await B.bringToFront(); await B.keyboard.press('KeyQ'); await sleep(150); await B.keyboard.press('KeyE'); }
+      await sleep(1500);
+      hits = s.counters.sent.sh ?? 0;
+    }
+    await sleep(800);
+    const a2 = await state(A), b2 = await state(B);
+    check('B cannon hits applied by the host', (b2.counters.sent.sh ?? 0) > 0 && (a2.counters.recv.sh ?? 0) > 0, { bSent: b2.counters.sent.sh ?? 0, aRecv: a2.counters.recv.sh ?? 0 });
+    const hostHulls = a2.ships.map((x) => x.hull).sort().join(','), copyHulls = b2.ships.map((x) => x.hull).sort().join(',');
+    check('B copies match host hulls', hostHulls === copyHulls && a2.ships.some((x) => x.hull < x.maxHull), { host: hostHulls, copies: copyHulls });
+    await shot(B, 'sea-B2');
   }
 
   if (soak > 0) {
