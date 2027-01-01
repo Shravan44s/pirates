@@ -9,7 +9,7 @@ import type { Action, Input } from '../core/input';
 import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
 
 export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
-export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain';
+export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain' | 'treasure';
 export type Ammo = 'round' | 'chain' | 'grape' | 'fire';
 export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel';
 
@@ -90,6 +90,24 @@ export interface HudState {
   hasSave?: boolean;
   /** Dead screen text (cause of death) and seconds until respawn is allowed. */
   death?: { cause: string; wait: number };
+  /**
+   * The treasure map in hand (menu 'treasure' shows it; M/map can open it while ashore). World metres.
+   * `x, z, radius`: the circle the map narrows the chest down to. `landmarks`: what the clue refers to.
+   */
+  treasureMap?: {
+    island: string; title: string; clue: string;
+    landmarks: { name: string; x: number; z: number }[];
+    x: number; z: number; radius: number;
+    /** The island outline, for drawing: closed polygon of world points. */
+    outline?: { x: number; z: number }[];
+    found: boolean;
+  } | null;
+  /** While searching a map's circle: 0 = cold .. 1 = standing on the chest. The HUD shows it as a hot/cold gauge. */
+  hunt?: { heat: number; label: string } | null;
+  /** One-line contextual tutorial hint with the keys to press, e.g. { text: 'Raise the sails', actions: ['sailUp'] }. */
+  hint?: { text: string; actions?: Action[] } | null;
+  /** Cutscene caption (big cinematic title card), e.g. { title: 'Fort Sovereign', sub: 'The Armada’s pride' }. */
+  caption?: { title: string; sub?: string } | null;
 }
 
 export const initialHud: HudState = {
@@ -151,7 +169,8 @@ export type Command =
   | { type: 'newGame' }
   | { type: 'respawn' }
   | { type: 'buyAmmo'; ammo: Ammo }
-  | { type: 'selectShip'; id: string };
+  | { type: 'selectShip'; id: string }
+  | { type: 'skipCutscene' };
 
 type Listener = (c: Command) => void;
 const listeners = new Set<Listener>();
