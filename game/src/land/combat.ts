@@ -9,8 +9,14 @@ import type { AudioAPI, VfxAPI } from '../core/types';
 import type { Character, GroundFn } from './character';
 import type { ClipName } from './clips';
 import { GeoBuilder, M, SURF, tube } from './geo';
+import { angleDiff } from '../core/math';
 
-export type Team = 'crew' | 'foe';
+/**
+ * Who fights whom. The captain and the crew are 'crew'; Armada marines and officers are 'navy'; rival pirates are 'rival'.
+ * Every side is hostile to every other: the navy fights everyone, rivals fight the navy and the captain.
+ */
+export type Team = 'crew' | 'navy' | 'rival';
+export const hostile = (a: Team, b: Team) => a !== b;
 export type HitKind = 'light' | 'heavy' | 'shot' | 'blast';
 export type HitResult = 'hit' | 'blocked' | 'parried' | 'dodged' | 'ignored';
 
@@ -21,6 +27,8 @@ export interface Hit {
   /** Where it landed (for sparks) and which way it pushes. */
   point: THREE.Vector3;
   dir: THREE.Vector3;
+  /** Knocks the target off its feet (finishers, blasts). */
+  knock?: boolean;
 }
 
 export interface Fighter {
@@ -37,6 +45,8 @@ export interface Fighter {
   receive(hit: Hit): HitResult;
   /** Knocked off balance by a parry or a guard break: open to a riposte. */
   stagger(from: Fighter): void;
+  /** Seconds since this fighter was last hurt (markers show health bars of fighters in a fight). */
+  readonly hurtAgo?: number;
 }
 
 export interface CombatServices {
@@ -105,6 +115,8 @@ interface Bomb { mesh: THREE.Mesh; vel: THREE.Vector3; fuse: number; from: Fight
 
 export class CombatWorld {
   readonly fighters: Fighter[] = [];
+  /** The player, for the feel (hit-stop and shake only on the blows the player gives or takes). */
+  hero: Fighter | null = null;
   private stopFor = 0;
   private bombs: Bomb[] = [];
   private bombGeo: THREE.BufferGeometry | null = null;
@@ -120,7 +132,7 @@ export class CombatWorld {
   nearestFoe(f: Fighter, max: number, cone = Math.PI) {
     let best: Fighter | null = null, bd = max * max;
     for (const o of this.fighters) {
-      if (o.team === f.team || !o.alive) continue;
+      if (!hostile(o.team, f.team) || !o.alive) continue;
       const dx = o.pos.x - f.pos.x, dz = o.pos.z - f.pos.z, d = dx * dx + dz * dz;
       if (d > bd) continue;
       if (cone < Math.PI) {
@@ -129,6 +141,24 @@ export class CombatWorld {
       }
       bd = d;
       best = o;
+    }
+    return best;
+  }
+
+  /**
+   * The opponent an attack should lock on to: the best of those within `max` metres, scored by distance and by how far
+   * off `yaw` (where the player wants to go or looks) they stand. Anyone within 1.6 m counts even behind you.
+   */
+  pickTarget(f: Fighter, yaw: number, max: number, cone = 1.9) {
+    let best: Fighter | null = null, bs = Infinity;
+    for (const o of this.fighters) {
+      if (!hostile(o.team, f.team) || !o.alive) continue;
+      const dx = o.pos.x - f.pos.x, dz = o.pos.z - f.pos.z, d = Math.hypot(dx, dz);
+      if (d > max) continue;
+      const off = Math.abs(angleDiff(yaw, Math.atan2(dx, dz)));
+      if (off > cone && d > 1.6) continue;
+      const score = d + off * 2.2;
+      if (score < bs) { bs = score; best = o; }
     }
     return best;
   }
@@ -145,7 +175,7 @@ export class CombatWorld {
    */
   sweep(attacker: Fighter, base: THREE.Vector3, tip: THREE.Vector3, done: Set<Fighter>, damage: number, kind: HitKind) {
     for (const o of this.fighters) {
-      if (o.team === attacker.team || !o.alive || done.has(o)) continue;
+      if (!hostile(o.team, attacker.team) || !o.alive || done.has(o)) continue;
       _q.copy(o.pos).setY(o.pos.y + 0.35);
       const top = new THREE.Vector3(o.pos.x, o.pos.y + 1.55, o.pos.z);
       const r = o.radius + 0.08;
@@ -156,9 +186,18 @@ export class CombatWorld {
     }
   }
 
+  /** Called after every resolved hit (the game flow and the markers listen). */
+  onHit: ((attacker: Fighter | null, target: Fighter, hit: Hit, res: HitResult) => void) | null = null;
+  /** Called for every shot fired (muzzle, end point), so tracers can be drawn. */
+  onShot: ((from: Fighter, a: THREE.Vector3, b: THREE.Vector3) => void) | null = null;
+
   /** Applies a hit and plays its feedback. Returns what happened. */
   resolve(attacker: Fighter | null, target: Fighter, hit: Hit): HitResult {
+    // Fights between other people hurt less, so battles last and the captain's blows decide them.
+    if (attacker && attacker.team !== 'crew' && target.team !== 'crew' && hit.kind !== 'blast') hit.damage *= 0.6;
+    else if (attacker && attacker.team === 'crew' && attacker !== this.hero && target.team !== 'crew') hit.damage *= 0.7;
     const res = target.receive(hit);
+    this.onHit?.(attacker, target, hit, res);
     const { vfx, audio } = this.s;
     const melee = hit.kind === 'light' || hit.kind === 'heavy';
     if (res === 'parried') {
@@ -177,10 +216,12 @@ export class CombatWorld {
       audio.play(melee ? 'sword_hit' : 'grunt_hurt', { pos: hit.point });
       if (melee) audio.play('grunt_hurt', { pos: hit.point, volume: 0.7, rate: 0.9 + Math.random() * 0.25 });
       if (!target.alive) audio.play('death', { pos: hit.point });
-      const heavy = hit.kind === 'heavy' || hit.kind === 'blast';
-      if (attacker?.team === 'crew' || target.team === 'crew') {
-        this.hitStop(heavy ? 0.09 : 0.05);
-        vfx.shake?.(heavy ? 0.35 : 0.15);
+      const heavy = hit.kind === 'heavy' || hit.kind === 'blast' || hit.knock;
+      // Weight on the blows the captain gives and takes; other people's fights stay at full speed.
+      if (this.hero && (attacker === this.hero || target === this.hero)) {
+        const kill = !target.alive;
+        this.hitStop(kill ? 0.13 : heavy ? 0.1 : melee ? 0.055 : 0.03);
+        vfx.shake?.(kill || heavy ? 0.4 : melee ? 0.18 : 0.12);
       }
     }
     return res;
@@ -193,7 +234,7 @@ export class CombatWorld {
     const end = origin.clone().addScaledVector(d, range);
     let best: Fighter | null = null, bestT = range;
     for (const o of this.fighters) {
-      if (o.team === from.team || !o.alive) continue;
+      if (!hostile(o.team, from.team) || !o.alive) continue;
       _q.copy(o.pos).setY(o.pos.y + 0.2);
       const top = new THREE.Vector3(o.pos.x, o.pos.y + 1.7, o.pos.z);
       if (segSeg(origin, end, _q, top, this.c1, this.c2) > o.radius * o.radius) continue;
@@ -204,8 +245,9 @@ export class CombatWorld {
     const phys = this.s.engine.physics;
     const hit = phys.ray(origin.x, origin.y, origin.z, d.x, d.y, d.z, bestT, (c) => !c.isSensor() && c.parent()?.userData !== 'fighter');
     const point = origin.clone().addScaledVector(d, hit ? hit.toi : bestT);
+    this.onShot?.(from, origin, point);
     if (best && !hit) this.resolve(from, best, { from, damage, kind: 'shot', point, dir: d });
-    else if (hit || bestT >= range) this.s.vfx.emit('dust', point, { scale: 0.5 });
+    else if (hit || bestT >= range) { this.s.vfx.emit('dust', point, { scale: 0.5 }); this.s.vfx.emit('sparks', point, { count: 4, scale: 0.4 }); }
     return { point, target: hit ? null : best };
   }
 
@@ -221,7 +263,7 @@ export class CombatWorld {
       const k = 1 - d / radius;
       // Your own bombs hurt you less, but they do hurt.
       const dmg = damage * k * (from && o.team === from.team ? 0.35 : 1);
-      this.resolve(from, o, { from, damage: dmg, kind: 'blast', point: o.pos.clone().setY(o.pos.y + 1), dir: new THREE.Vector3().subVectors(o.pos, pos).setY(0).normalize() });
+      this.resolve(from, o, { from, damage: dmg, kind: 'blast', knock: k > 0.45, point: o.pos.clone().setY(o.pos.y + 1), dir: new THREE.Vector3().subVectors(o.pos, pos).setY(0).normalize() });
     }
   }
 
