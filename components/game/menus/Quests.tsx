@@ -120,9 +120,10 @@ export function QuestsMenu() {
 /** The port's job board (menu 'board'): tasks pinned up for anyone with a ship and a blade. */
 export function BoardMenu() {
   const board = useHud((s) => s.board) ?? [];
+  const chapter = useHud((s) => s.chapter);
   return (
     <MenuScreen title="Job board" kicker="Notices pinned in the tavern" onClose={resume} right={<button onClick={() => openMenu('quests')} className="btn-ghost h-10 px-4 text-[12px]"><Icon name="scroll" size={15} /> Quest log</button>}>
-      {!board.length && <p className="py-10 text-center text-parchment/60">The board is bare. Come back tomorrow.</p>}
+      {!board.length && <p className="py-10 text-center text-parchment/60">{(chapter?.n ?? 1) === 1 ? 'No jobs yet: finish your first quest, Marooned, and the tavern will have work for you.' : 'The board is bare. Come back tomorrow.'}</p>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {board.map((q, i) => {
           const k = KIND[q.kind];
