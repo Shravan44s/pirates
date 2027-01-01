@@ -104,13 +104,13 @@ export function contracts(day: number, unlocked: Set<string>): OpDef[] {
     const rng = new Rng(`${isl.id}:${day}`);
     const lvl = isl.danger;
     out.push({
-      id: `c:${isl.id}:${day}:dig`, title: `Buried on ${isl.name}`, island: isl.id, kind: 'treasure', count: rng.int(1, 2),
+      id: `c-${isl.id}-${day}-dig`, title: `Buried on ${isl.name}`, island: isl.id, kind: 'treasure', count: rng.int(1, 2),
       blurb: 'A drunk sailor\'s map. Probably real.', reward: 'Treasure', guards: { kind: rng.chance(0.5) ? 'marine' : 'pirate', count: 1 + lvl, level: lvl },
     });
     if (unlocked.has('first-blood')) {
       const navyCls: ShipClass = lvl >= 4 ? 'frigate' : lvl >= 2 ? 'brigantine' : 'sloop';
       out.push({
-        id: `c:${isl.id}:${day}:hunt`, title: `Bounty off ${isl.name}`, island: isl.id, kind: 'sink', count: 1,
+        id: `c-${isl.id}-${day}-hunt`, title: `Bounty off ${isl.name}`, island: isl.id, kind: 'sink', count: 1,
         blurb: 'The Armada posted a patrol here. Their captain carries pay for the garrison.', reward: 'Bounty',
         fleet: [{ cls: navyCls, faction: 'navy', level: lvl }],
       });

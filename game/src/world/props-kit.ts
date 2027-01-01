@@ -9,6 +9,7 @@ import {
   vec3, vec4, abs, vertexColor, uv,
 } from 'three/tsl';
 import { GeoBuilder } from './geo-builder';
+import { keepGBuffer } from '../render/shared';
 import { noiseTexture, texSet, type TexName } from './textures';
 
 export type PropMat = 'wood' | 'stone' | 'plaster' | 'tile' | 'thatch' | 'metal' | 'cloth' | 'rock' | 'glow' | 'ember' | 'lava' | 'steam' | 'fire';
@@ -238,12 +239,14 @@ export function makePropMaterials(): PropMaterials {
   lava.emissiveNode = mix(vec3(9, 2.6, 0.35), vec3(0.6, 0.08, 0.0), crust).mul(sin(time.mul(0.7).add(l1.b.mul(6))).mul(0.15).add(1));
 
   const steam = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  steam.mrtNode = keepGBuffer();
   const su = uv();
   const sn = texture(noise, vec2(su.x.mul(0.6).add(positionWorld.x.mul(0.01)), su.y.mul(0.5).sub(time.mul(0.12))));
   const fade = smoothstep(0.0, 0.15, su.y).mul(smoothstep(1.0, 0.45, su.y)).mul(smoothstep(0.5, 0.2, abs(su.x.sub(0.5))));
   steam.colorNode = vec4(vec3(0.92, 0.92, 0.9), sn.g.mul(fade).mul(0.55));
 
   const fire = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  fire.mrtNode = keepGBuffer();
   const fn = texture(noise, vec2(su.x.mul(0.8).add(positionWorld.x.mul(0.1)), su.y.mul(0.7).sub(time.mul(0.9))));
   const shape = smoothstep(0.5, 0.05, abs(su.x.sub(0.5)).add(su.y.mul(0.35))).mul(smoothstep(0.0, 0.1, su.y));
   const f = shape.mul(fn.r.mul(1.4));

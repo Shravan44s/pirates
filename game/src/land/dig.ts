@@ -15,6 +15,7 @@ import { Chest } from './chest';
 import type { GroundFn } from './character';
 import { propGeometry } from './gear';
 import type { Player } from './player';
+import { keepGBuffer } from '../render/shared';
 
 export type DigPhase = 'none' | 'buried' | 'rising' | 'closed' | 'opening' | 'carried' | 'dropped';
 export type Prompt = { text: string; action?: 'interact'; hold?: boolean; progress?: number } | null;
@@ -365,5 +366,7 @@ function holeMaterial() {
   m.colorNode = vec3(0.78, 0.66, 0.48).mul(c.xyz);
   m.opacityNode = c.w;
   m.roughnessNode = float(0.95);
+  // See-through: keep it out of the post pipeline's normal buffer, or ambient occlusion draws it as solid shards.
+  m.mrtNode = keepGBuffer();
   return m;
 }

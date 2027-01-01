@@ -1,18 +1,54 @@
-/** Entry point the website calls. Builds the engine and the game; returns a cleanup function. */
-import * as THREE from 'three/webgpu';
+/** Entry point the website calls. Builds the engine, every system and the game flow; returns a cleanup function. */
 import { Engine } from './core/engine';
+import { Audio } from './core/audio';
 import { Environment } from './render/environment';
 import { Ocean } from './render/ocean';
+import { Post } from './render/post';
+import { Vfx } from './render/vfx';
+import { Islands } from './world/islands';
+import { Naval } from './sea/naval';
+import { Land } from './land/land';
+import { Game } from './game/game';
+import { bridge, commands, hud } from './ui-bridge/store';
+
+const step = (progress: number, label: string) => hud.set({ loading: { progress, label } });
 
 export async function boot(canvas: HTMLCanvasElement) {
+  hud.set({ mode: 'loading' });
+  step(0.05, 'Waking the ship\u2019s boy');
   const engine = await Engine.create({ canvas });
-  engine.add(new Environment(engine.scene));
-  engine.add(new Ocean(engine.scene));
-  const box = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), new THREE.MeshStandardNodeMaterial({ color: 0xb08850 }));
-  box.position.y = 2;
-  engine.scene.add(box);
-  engine.camera.position.set(12, 6, 14);
-  engine.camera.lookAt(0, 2, 0);
+  bridge.input = engine.input;
+
+  step(0.15, 'Painting the sky');
+  const env = engine.add(new Environment(engine.scene, engine));
+  const ocean = engine.add(new Ocean(engine.scene, engine));
+  const vfx = engine.add(new Vfx(engine.scene, engine.camera, engine.quality));
+  vfx.ocean = ocean;
+  const audio = engine.add(new Audio(engine.camera, { tier: engine.quality.tier }));
+  env.onLightning = (d: number) => audio.play('thunder', { volume: Math.max(0.25, 1 - d / 3000) });
+
+  step(0.3, 'Raising the islands');
+  const islands = new Islands(engine.scene, engine.physics, engine.quality, env, engine.camera);
+  const sb = islands.seabed;
+  if (sb && ocean.setSeabed) ocean.setSeabed(sb.texture, sb.minX, sb.minZ, sb.size);
+
+  step(0.45, 'Rigging the fleet');
+  const naval = engine.add(new Naval({ engine, env, ocean, vfx, audio, islands }));
+  const land = engine.add(new Land({ engine, env, vfx, audio, islands, ocean }));
+  await land.load((p) => step(0.45 + p * 0.4, 'Mustering the crew'));
+
+  step(0.9, 'Reading the charts');
+  const post = engine.add(new Post(engine));
+  const game = new Game({ engine, env, post, audio, islands, naval, land });
+  engine.add(game);
+  await game.init();
   engine.start();
-  return () => engine.dispose();
+  // Test handle for automated play-throughs (development builds only).
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __game: { game, engine, naval, land, islands, env, hud, commands } });
+
+  return () => {
+    game.dispose();
+    bridge.input = null;
+    engine.dispose();
+  };
 }

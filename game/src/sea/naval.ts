@@ -197,7 +197,7 @@ export class Naval implements Tickable {
         this.aiming = null;
       }
     }
-    if (input.consume('board') && this.boardable) {
+    if (this.boardable && input.consume('board')) {
       const b = this.boardable;
       b.boarded = true;
       this.boardable = null;
@@ -290,7 +290,7 @@ export class Naval implements Tickable {
       wind: { dir: Math.atan2(env.windDir.x, env.windDir.y), speed: env.windSpeed },
       compass: this.camera.enabled ? this.camera.yaw : hud.get().compass,
       aiming: this.aiming !== null,
-      prompt: this.boardable ? { text: 'Board', action: 'board' } : hud.get().prompt?.action === 'board' ? null : hud.get().prompt,
+      prompt: this.boardable ? { text: 'Board', action: 'board' } : hud.get().prompt?.text === 'Board' ? null : hud.get().prompt,
     });
     if (p) this.ctx.audio.setAmbience({ ship: clamp(Math.abs(p.speed) / 10, 0.15, 1) });
   }

@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import { Rng } from '../core/math';
 import type { AmmoId } from '../story/data';
 import type { NavalContext, Ship, Side } from './ship';
+import { keepGBuffer } from '../render/shared';
 import type { ShipKit } from './shipModel';
 
 export const MUZZLE_SPEED = 85;
@@ -63,6 +64,7 @@ export class Gunnery {
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     const dotMat = new THREE.MeshBasicNodeMaterial({ color: 0xffc04a, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+    dotMat.mrtNode = keepGBuffer();
     this.arc = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), dotMat, ARC_DOTS);
     this.arc.count = 0;
     this.arc.frustumCulled = false;

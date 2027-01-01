@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { float, length, smoothstep, uv, vec3, uniform } from 'three/tsl';
 import { damp, Rng } from '../core/math';
+import { keepGBuffer } from '../render/shared';
 import { GeoBuilder, M, SURF, lathe, slab } from './geo';
 
 const W = 0.62, D = 0.4, H = 0.32, LID = 0.16;
@@ -92,6 +93,7 @@ function glowMaterial(strength: THREE.UniformNode<"float", number>) {
   const d = length(uv().sub(0.5)).mul(2);
   m.colorNode = vec3(1.0, 0.72, 0.28).mul(smoothstep(1, 0, d).pow(3)).mul(strength);
   m.opacityNode = float(1);
+  m.mrtNode = keepGBuffer();
   return m;
 }
 

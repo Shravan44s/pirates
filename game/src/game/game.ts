@@ -1,0 +1,836 @@
+/**
+ * The game flow: title, sailing, going ashore, docking at Blackwater, operations (story + contracts), the economy
+ * (through cloud.ts, which the database checks), saving, music and weather. It owns no rendering: it moves the player
+ * between the systems built in boot.ts and keeps the HUD store filled.
+ */
+import * as THREE from 'three/webgpu';
+import type { Engine } from '../core/engine';
+import type { DigSite, IslandInfo, Tickable, Weather } from '../core/types';
+import type { Environment } from '../render/environment';
+import type { Post } from '../render/post';
+import type { Audio } from '../core/audio';
+import type { Islands } from '../world/islands';
+import type { Naval } from '../sea/naval';
+import type { Ship } from '../sea/ship';
+import type { Land } from '../land/land';
+import { cloud, type RunInfo } from './cloud';
+import { commands, hud, type Command, type MapMarker, type Operation } from '../ui-bridge/store';
+import { AMMO, ISLANDS, LOOT, SHIPS, type AmmoId, type ShipClass, type UpgradeTrack } from '../story/data';
+import { STORY, available, contracts, type OpDef } from './operations';
+import { newProgress, parseProgress, type Progress } from './state';
+import { Rng, clamp } from '../core/math';
+
+export interface World {
+  engine: Engine;
+  env: Environment;
+  post: Post;
+  audio: Audio;
+  islands: Islands;
+  naval: Naval;
+  land: Land;
+}
+
+type Mode = 'title' | 'sea' | 'land' | 'port' | 'dead';
+const MARK = 'game:';
+const DAY_HOURS_PER_SECOND = 1 / 75; // one in-game day is 30 real minutes
+const SAVE_EVERY = 20;
+const ASHORE_RANGE = 260; // ship to landing, metres
+const DOCK_RANGE = 120;
+const _v = new THREE.Vector3();
+
+export class Game implements Tickable {
+  private mode: Mode = 'title';
+  private p: Progress = newProgress();
+  private run: RunInfo | null = null;
+  private op: OpDef | null = null;
+  /** Island dig site id -> run site id, for the active run's island. */
+  private digMap = new Map<string, string>();
+  private opShips = new Set<Ship>();
+  private fleetSpawned = false;
+  private guardsSpawned = false;
+  private landing: { island: IslandInfo; pos: THREE.Vector3; inland: THREE.Vector3 } | null = null;
+  private timers: { at: number; fn: () => void }[] = [];
+  private clock = 0;
+  private saveT = SAVE_EVERY;
+  private hudT = 0;
+  private weatherT = 240;
+  private course: { x: number; z: number } | null = null;
+  private combatT = 0;
+  private busy = false;
+  private doomed = new WeakSet<Ship>();
+  private offs: (() => void)[] = [];
+
+  constructor(private w: World) {}
+
+  // ---------------------------------------------------------------- start-up
+
+  async init() {
+    const { naval, land, engine, env } = this.w;
+    env.timeScale = DAY_HOURS_PER_SECOND;
+    naval.onLoot = (kind, n) => hud.toast(`+${n} ${LOOT[kind]?.name ?? kind}`, 'loot');
+    naval.onBoarded = (s) => this.onBoarded(s);
+    naval.onPlayerSunk = () => this.die('Your ship went down with all hands.');
+    naval.onPlayerDamaged = (a) => { this.w.post.damage(clamp(a / 40, 0.15, 1)); this.combatT = 20; };
+    land.onPlayerDeath = () => this.die('Cut down on the sand.');
+    land.onEnemyKilled = () => { this.p.stats.kills++; if (this.p.active) this.p.active.killed++; this.checkOp(); };
+    land.onChestOpened = (siteId) => void this.onChest(siteId);
+    engine.input.onDeviceChange = (d) => hud.set({ device: d });
+
+    this.offs.push(commands.on((c) => void this.command(c)));
+    this.offs.push(cloud.subscribe((s) => hud.set({ wallet: s.wallet, owned: s.owned })));
+
+    await cloud.init();
+    const loaded = await cloud.load();
+    const hasSave = !!loaded.save;
+    if (loaded.save) this.p = parseProgress(loaded.save);
+    else this.p.ship = this.startSpot();
+    hud.set({ wallet: loaded.wallet, owned: loaded.owned, hasSave });
+    this.applySettings(this.p.settings);
+
+    // The title backdrop: the ship riding at anchor where it was left.
+    env.setTimeOfDay(this.p.timeOfDay);
+    this.spawnShip(loaded.owned.ship);
+    naval.player!.anchored = true;
+    naval.player!.sailLevel = 0;
+    naval.setControlsEnabled(false);
+    this.w.islands.warm(this.p.ship.x, this.p.ship.z);
+    this.w.audio.music('title');
+    this.w.audio.setAmbience({ sea: 0.8, wind: 0.4, ship: 0.3 });
+    this.setMode('title');
+    hud.set({ loading: { progress: 1, label: 'Ready' }, markers: this.islandMarkers() });
+  }
+
+  dispose() {
+    void this.save(true);
+    for (const off of this.offs) off();
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  fixed() {
+    const { input } = this.w.engine;
+    if (this.mode === 'title' || this.busy || hud.get().menu) return;
+    if (input.consume('pause')) { this.openMenu('pause'); return; }
+    if (input.consume('map')) { this.openMenu('map'); return; }
+    if (this.mode === 'dead') return;
+    const prompt = this.contextPrompt();
+    if (prompt && input.consume('board')) prompt.go();
+  }
+
+  update(dt: number) {
+    if (dt <= 0) return;
+    this.clock += dt;
+    for (const t of this.timers.slice()) if (this.clock >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.fn(); }
+    this.w.islands.update(this.w.engine.camera.position);
+    if (this.mode === 'title' || this.mode === 'dead') return;
+
+    this.p.stats.seconds += dt;
+    this.p.timeOfDay = this.w.env.timeOfDay;
+    this.combatT = Math.max(0, this.combatT - dt);
+    this.tickWeather(dt);
+    this.tickOperation();
+    for (const sh of this.w.naval.ships) {
+      if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
+    }
+
+    this.hudT -= dt;
+    if (this.hudT <= 0) { this.hudT = 0.25; this.pushHud(); }
+    this.saveT -= dt;
+    if (this.saveT <= 0) { this.saveT = SAVE_EVERY; void this.save(); }
+  }
+
+  // ---------------------------------------------------------------- modes
+
+  private setMode(m: Mode) {
+    this.mode = m;
+    hud.set({ mode: m === 'title' ? 'title' : m === 'dead' ? 'dead' : m });
+    const { audio } = this.w;
+    if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
+    if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
+    if (m === 'port') { audio.music('port'); audio.setAmbience({ sea: 0.6, wind: 0.3, ship: 0.3, jungle: 0, crowd: 0.9 }); }
+  }
+
+  private startPlaying() {
+    this.refreshOperations();
+    if (this.p.active) void this.resumeOperation();
+    else void this.ensurePatrolRun();
+    this.enterSea();
+    if (!this.p.done.length && !this.p.active) this.later(1.5, () => void this.startOperation('marooned'));
+  }
+
+  private enterSea() {
+    const { naval, land } = this.w;
+    if (land.player) land.despawnPlayer();
+    land.clearEnemies();
+    land.setCameraActive(false);
+    naval.camera.enable();
+    naval.setControlsEnabled(true);
+    if (naval.player) naval.player.anchored = false;
+    this.landing = null;
+    this.setMode('sea');
+  }
+
+  private goAshore(island: IslandInfo, landing: { pos: THREE.Vector3; inland: THREE.Vector3 }) {
+    this.transition(() => {
+      const { naval, land, islands } = this.w;
+      const ship = naval.player!;
+      ship.anchored = true;
+      ship.sailLevel = 0;
+      naval.setControlsEnabled(false);
+      naval.camera.disable();
+      islands.warm(landing.pos.x, landing.pos.z);
+      const pos = landing.pos.clone().addScaledVector(landing.inland, 4);
+      const yaw = Math.atan2(landing.inland.x, landing.inland.z);
+      const up = hud.get().owned?.upgrades;
+      land.spawnPlayer(pos, yaw, { variant: 'captain', seed: this.p.captain, upgrades: { blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0 } });
+      land.spawnCrew(2, 1 + Math.floor((up?.crew ?? 0) / 2));
+      land.setCameraActive(true);
+      this.landing = { island, pos: landing.pos.clone(), inland: landing.inland.clone() };
+      this.guardsSpawned = false;
+      this.p.island = island.id;
+      this.setMode('land');
+      hud.toast(`Ashore on ${island.name}`, 'info');
+    });
+  }
+
+  private returnToShip() {
+    this.transition(() => {
+      const { land } = this.w;
+      if (land.dig.carrying) { land.dig.release(); hud.toast('Chest stowed in the hold', 'loot'); }
+      this.enterSea();
+    });
+  }
+
+  private dock(island: IslandInfo) {
+    const port = island.port!;
+    this.transition(() => {
+      const { naval } = this.w;
+      const s = naval.player!;
+      this.placeShip(port.mooring, port.mooringYaw);
+      s.anchored = true;
+      s.sailLevel = 0;
+      s.hull = s.maxHull; // the shipwright patches her up for free
+      s.sails = 1;
+      s.crew = s.maxCrew;
+      naval.setControlsEnabled(false);
+      this.p.island = island.id;
+      this.setMode('port');
+      hud.toast(`Docked at ${island.name}. Repairs done.`, 'info');
+      this.checkOp();
+      void this.save(true);
+    });
+  }
+
+  private undock() {
+    this.transition(() => this.enterSea());
+  }
+
+  private die(cause: string) {
+    if (this.mode === 'dead') return;
+    const from = this.mode;
+    this.setMode('dead');
+    hud.set({ death: { cause, wait: 3 } });
+    this.w.audio.music('tension');
+    this.respawnFrom = from;
+  }
+  private respawnFrom: Mode = 'sea';
+
+  private respawn() {
+    this.transition(() => {
+      const { naval, land } = this.w;
+      if (this.respawnFrom === 'land' && this.landing && land.player) {
+        land.player.revive(this.landing.pos.clone().addScaledVector(this.landing.inland, 4));
+        this.setMode('land');
+        return;
+      }
+      // Lost at sea: wake up in Blackwater with a patched ship.
+      const bw = this.w.islands.list.find((i) => i.port);
+      this.spawnShip(hud.get().owned?.ship ?? 'sloop');
+      if (bw?.port) this.placeShip(bw.port.mooring, bw.port.mooringYaw);
+      if (land.player) land.despawnPlayer();
+      land.clearEnemies();
+      naval.camera.enable();
+      if (bw) this.dock(bw); else this.enterSea();
+    });
+  }
+
+  /** Fade out, run fn, fade in. */
+  private transition(fn: () => void) {
+    if (this.busy) return;
+    this.busy = true;
+    hud.set({ fade: 1, prompt: null });
+    this.later(0.55, () => {
+      try { fn(); } finally {
+        this.later(0.35, () => { hud.set({ fade: 0 }); this.busy = false; });
+      }
+    });
+  }
+
+  private later(s: number, fn: () => void) { this.timers.push({ at: this.clock + s, fn }); }
+
+  private openMenu(menu: 'pause' | 'map') {
+    hud.set({ menu });
+    this.w.engine.paused = menu === 'pause';
+    document.exitPointerLock?.();
+  }
+
+  // ---------------------------------------------------------------- ship
+
+  private spawnShip(cls: ShipClass) {
+    const { naval } = this.w;
+    const up = hud.get().owned?.upgrades;
+    const s = naval.spawnPlayer(cls, new THREE.Vector3(this.p.ship.x, 0, this.p.ship.z), this.p.ship.heading, up);
+    s.name = this.p.captain === 'Captain' ? 'Sea Wren' : s.name;
+    naval.unlockedAmmo = hud.get().owned?.ammo ?? ['round'];
+    if (!naval.unlockedAmmo.includes(s.ammo)) s.ammo = 'round';
+    return s;
+  }
+
+  /** Where a new game starts: at anchor off the first landing of Gull's Rest, bow towards the beach. */
+  private startSpot(): Progress['ship'] {
+    const isl = this.w.islands.list.find((i) => i.id === 'gulls-rest') ?? this.w.islands.list[0];
+    const l = isl.landings[0];
+    const a = isl.anchorages[0] ?? l.pos.clone().addScaledVector(l.inland, -120);
+    return { x: a.x, z: a.z, heading: Math.atan2(l.pos.x - a.x, l.pos.z - a.z), cls: 'sloop' };
+  }
+
+  private placeShip(pos: THREE.Vector3, heading: number) {
+    const s = this.w.naval.player;
+    if (!s) return;
+    this.p.ship = { ...this.p.ship, x: pos.x, z: pos.z, heading };
+    this.spawnShip(s.cls);
+  }
+
+  // ---------------------------------------------------------------- context prompt
+
+  private contextPrompt(): { text: string; go: () => void } | null {
+    const { naval, land } = this.w;
+    if (this.mode === 'sea') {
+      const s = naval.player;
+      if (!s || !s.alive || Math.abs(s.speed) > 4) return null;
+      for (const isl of this.w.islands.list) {
+        if (isl.port && s.position.distanceTo(isl.port.mooring) < DOCK_RANGE) return { text: `Dock at ${isl.name}`, go: () => this.dock(isl) };
+      }
+      let best: { isl: IslandInfo; l: IslandInfo['landings'][number]; d: number } | null = null;
+      for (const isl of this.w.islands.list) {
+        for (const l of isl.landings) {
+          const d = Math.hypot(s.position.x - l.pos.x, s.position.z - l.pos.z);
+          if (d < ASHORE_RANGE && (!best || d < best.d)) best = { isl, l, d };
+        }
+      }
+      if (best) { const b = best; return { text: `Go ashore · ${b.isl.name}`, go: () => this.goAshore(b.isl, b.l) }; }
+      return null;
+    }
+    if (this.mode === 'land') {
+      const pl = land.player;
+      if (!pl || !this.landing || !pl.alive) return null;
+      if (Math.hypot(pl.pos.x - this.landing.pos.x, pl.pos.z - this.landing.pos.z) < 10) {
+        return { text: land.dig.carrying ? 'Row the chest back to the ship' : 'Return to the ship', go: () => this.returnToShip() };
+      }
+      return null;
+    }
+    if (this.mode === 'port') return { text: 'Set sail', go: () => this.undock() };
+    return null;
+  }
+
+  // ---------------------------------------------------------------- operations
+
+  private refreshOperations() {
+    const done = new Set(this.p.done);
+    const avail = new Set(available(done).map((o) => o.id));
+    const list: Operation[] = [
+      ...STORY.map((o) => this.opCard(o, this.p.active?.id === o.id ? 'active' : done.has(o.id) ? 'done' : avail.has(o.id) ? 'available' : 'locked')),
+      ...(done.has('haven') ? contracts(this.p.day, done).map((o) => this.opCard(o, this.p.active?.id === o.id ? 'active' : 'available')) : []),
+    ];
+    hud.set({ operations: list });
+  }
+
+  private opCard(o: OpDef, status: Operation['status']): Operation {
+    const isl = ISLANDS.find((i) => i.id === o.island)!;
+    const kind = o.kind === 'treasure' ? 'salvage' : o.kind === 'sink' ? 'hunt' : o.kind === 'convoy' ? 'raid' : o.kind === 'assault' ? 'siege' : o.kind === 'boss' ? 'boarding' : 'rescue';
+    return { id: o.id, title: o.title, blurb: o.blurb, island: o.island, danger: isl.danger, reward: o.reward, status, kind };
+  }
+
+  private findOp(id: string): OpDef | null {
+    return STORY.find((o) => o.id === id) ?? contracts(this.p.day, new Set(this.p.done)).find((o) => o.id === id) ?? null;
+  }
+
+  private async startOperation(id: string) {
+    const op = this.findOp(id);
+    if (!op) return;
+    if (op.act && !available(new Set(this.p.done)).some((o) => o.id === id)) { hud.toast('That operation is not open yet', 'warn'); return; }
+    await this.closeRun('abandoned');
+    const r = await cloud.startRun(op.id, op.island);
+    if (!r.ok || !r.run) { hud.toast(r.status === 'offline' ? 'Offline: try again in a moment' : 'Cannot start that now', 'warn'); return; }
+    this.p.active = { id: op.id, run: r.run.id, found: [], sunk: 0, killed: 0 };
+    this.begin(op, r.run);
+    hud.set({ menu: null });
+    this.w.engine.paused = false;
+    this.speak(op.intro);
+    hud.toast(`Operation: ${op.title}`, 'story', 5000);
+    void this.save(true);
+  }
+
+  private async resumeOperation() {
+    const a = this.p.active;
+    const op = a && this.findOp(a.id);
+    if (!a || !op) { this.p.active = null; return this.ensurePatrolRun(); }
+    const run = await cloud.activeRun();
+    if (!run || run.op !== op.id) {
+      // The run ran out while away: start it again (finds reset).
+      const r = await cloud.startRun(op.id, op.island);
+      if (!r.run) { this.p.active = null; return; }
+      a.run = r.run.id; a.found = []; a.sunk = 0; a.killed = 0;
+      this.begin(op, r.run);
+    } else this.begin(op, run);
+  }
+
+  private begin(op: OpDef, run: RunInfo) {
+    this.op = op;
+    this.run = run;
+    this.fleetSpawned = false;
+    this.guardsSpawned = false;
+    this.opShips.clear();
+    this.digMap.clear();
+    const isl = this.w.islands.list.find((i) => i.id === op.island);
+    if (isl && (op.kind === 'treasure' || op.kind === 'boss' || op.kind === 'assault')) {
+      // Spread the run's loot over the island's dig sites, the same way every time for this run.
+      const rng = new Rng(run.seed);
+      const sites = isl.digSites.filter((s) => !this.p.dug.includes(s.id)).slice();
+      for (let i = sites.length - 1; i > 0; i--) { const j = rng.int(0, i); [sites[i], sites[j]] = [sites[j], sites[i]]; }
+      const want = Math.min(op.kind === 'treasure' ? (op.count ?? 1) : 1, run.sites.length, sites.length);
+      for (let i = 0; i < want; i++) this.digMap.set(sites[i].id, run.sites[i].site);
+      for (const sid of this.p.active?.found ?? []) this.digMap.delete(sid);
+    }
+    this.refreshOperations();
+    this.pushObjective();
+  }
+
+  private async ensurePatrolRun() {
+    const active = await cloud.activeRun();
+    if (active && active.op === 'patrol') { this.run = active; return; }
+    if (active) await cloud.finishRun(active.id, 'abandoned');
+    const r = await cloud.startRun('patrol', this.p.island);
+    this.run = r.run;
+    this.op = null;
+  }
+
+  private async closeRun(outcome: 'success' | 'failed' | 'abandoned') {
+    if (this.run) await cloud.finishRun(this.run.id, outcome);
+    this.run = null;
+  }
+
+  /** Spawns the operation's ships and guards when the player gets near, and checks completion. */
+  private tickOperation() {
+    const op = this.op;
+    if (!op) return;
+    const isl = this.w.islands.list.find((i) => i.id === op.island);
+    if (!isl) return;
+    const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
+    if (!me) return;
+    const d = Math.hypot(me.x - isl.center.x, me.z - isl.center.z);
+    if (!this.fleetSpawned && op.fleet && d < isl.radius + 900) {
+      this.fleetSpawned = true;
+      const rng = new Rng(`${op.id}:fleet`);
+      op.fleet.forEach((f, i) => {
+        const a = rng.range(0, Math.PI * 2);
+        const r = isl.radius + 260 + i * 70;
+        const pos = new THREE.Vector3(isl.center.x + Math.cos(a) * r, 0, isl.center.z + Math.sin(a) * r);
+        const s = this.w.naval.spawn(f.cls, f.faction, pos, a + Math.PI / 2, f.level);
+        if (f.name) s.name = f.name;
+        this.opShips.add(s);
+      });
+      hud.toast(op.kind === 'convoy' ? 'The convoy is in sight!' : 'Sails on the horizon!', 'warn');
+      this.w.audio.play('drum_alert');
+      this.combatT = 30;
+      this.w.audio.music('battle');
+    }
+    if (!this.guardsSpawned && op.guards && this.mode === 'land' && this.landing?.island.id === isl.id) {
+      this.guardsSpawned = true;
+      const camps = isl.camps.length ? isl.camps : [isl.center];
+      const per = Math.max(1, Math.ceil(op.guards.count / camps.length));
+      let left = op.guards.count;
+      for (const c of camps) {
+        if (left <= 0) break;
+        const n = Math.min(per, left);
+        left -= n;
+        const kind = op.guards.kind === 'pirate' ? 'rival' : op.guards.kind;
+        this.w.land.spawnEnemies(c, n, kind, op.guards.level);
+      }
+    }
+    // Dig: arm the nearest site of this operation while ashore on its island.
+    if (this.mode === 'land' && this.landing?.island.id === isl.id && this.w.land.dig.phase === 'none') {
+      const site = this.nearestDig(isl);
+      if (site) this.w.land.dig.begin(site);
+    }
+  }
+
+  private nearestDig(isl: IslandInfo): DigSite | null {
+    const p = this.w.land.player?.pos;
+    if (!p) return null;
+    let best: DigSite | null = null, bd = 60;
+    for (const s of isl.digSites) {
+      if (!this.digMap.has(s.id)) continue;
+      const d = Math.hypot(s.pos.x - p.x, s.pos.z - p.z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  private async onChest(siteId: string) {
+    const a = this.p.active;
+    const runSite = this.digMap.get(siteId);
+    if (!a || !this.run || !runSite) return;
+    this.digMap.delete(siteId);
+    const r = await cloud.claimLoot(this.run.id, runSite);
+    if (r.ok && r.loot) {
+      const l = r.loot;
+      const parts = [l.gold && `${l.gold} gold`, l.jewels && `${l.jewels} jewels`, l.diamonds && `${l.diamonds} diamonds`].filter(Boolean).join(', ');
+      hud.toast(`${LOOT[l.kind].name}${l.qty > 1 ? ` ×${l.qty}` : ''}: ${parts}`, 'loot', 5000);
+      this.w.audio.play('coins');
+      this.p.stats.plunder += l.gold;
+    } else hud.toast(r.reason === 'too-fast' ? 'The crew is still counting the last chest' : 'Someone got here first...', 'warn');
+    a.found.push(siteId);
+    this.p.dug.push(siteId);
+    this.p.stats.digs++;
+    this.w.islands.setDug?.(siteId);
+    this.checkOp();
+    void this.save(true);
+  }
+
+  /** Pays out the moment an enemy starts to go down (the ship's own sunk event comes ~20 s later). */
+  private async onSinking(s: Ship) {
+    if (s.faction === 'player' || s.boarded) return;
+    this.p.stats.sunk++;
+    this.combatT = 12;
+    if (this.opShips.has(s) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
+    await this.reward(s);
+    this.checkOp();
+  }
+
+  private async onBoarded(s: Ship) {
+    this.doomed.add(s);
+    hud.toast(`Boarded the ${s.name || SHIPS[s.cls].name}! Her crew strikes their colours.`, 'story', 4500);
+    this.w.audio.play('crowd_cheer');
+    if (this.opShips.has(s) && this.p.active) { this.p.active.sunk++; this.opShips.delete(s); }
+    this.p.stats.sunk++;
+    await this.reward(s, 1.25);
+    this.later(3, () => { if (s.alive) this.w.naval.remove(s); });
+    this.checkOp();
+  }
+
+  private async reward(s: Ship, mul = 1) {
+    if (!this.run) await this.ensurePatrolRun();
+    if (!this.run) return;
+    let r = await cloud.sinkReward(this.run.id, s.cls);
+    if (!r.ok && r.reason === 'cap' && this.run.op === 'patrol') {
+      await this.closeRun('success');
+      await this.ensurePatrolRun();
+      if (this.run) r = await cloud.sinkReward(this.run.id, s.cls);
+    }
+    if (r.ok && r.reward) {
+      const w = r.reward;
+      hud.toast(`Prize money: ${w.gold} gold${w.jewels ? `, ${w.jewels} jewels` : ''}${w.diamonds ? `, ${w.diamonds} diamonds` : ''}`, 'loot');
+      this.p.stats.plunder += w.gold;
+    }
+    void mul;
+  }
+
+  private checkOp() {
+    const op = this.op, a = this.p.active;
+    if (!op || !a || a.id !== op.id) return;
+    const need = op.count ?? 1;
+    let done = false;
+    if (op.kind === 'treasure') done = a.found.length >= Math.min(need, a.found.length + this.digMap.size);
+    else if (op.kind === 'sink' || op.kind === 'convoy') done = a.sunk >= need;
+    else if (op.kind === 'assault') done = a.killed >= need && (!op.fleet || a.sunk >= op.fleet.length);
+    else if (op.kind === 'boss') done = a.sunk >= 1 && a.found.length >= 1;
+    else if (op.kind === 'reach') done = this.mode === 'port' && this.p.island === op.island;
+    if (op.kind === 'treasure' && this.digMap.size === 0 && a.found.length > 0) done = true;
+    if (done) void this.completeOp(op);
+    else this.pushObjective();
+  }
+
+  private async completeOp(op: OpDef) {
+    await this.closeRun('success');
+    if (op.act && !this.p.done.includes(op.id)) this.p.done.push(op.id);
+    this.p.active = null;
+    this.op = null;
+    this.digMap.clear();
+    this.w.audio.music('victory');
+    hud.toast(`Operation complete: ${op.title}`, 'story', 6000);
+    this.w.post.flash(new THREE.Color(1, 0.85, 0.5), 0.35);
+    this.speak(op.outro);
+    hud.set({ objective: null });
+    await this.ensurePatrolRun();
+    this.refreshOperations();
+    const next = available(new Set(this.p.done))[0];
+    if (next) this.later(8, () => hud.toast(`New operation on the board: ${next.title}`, 'info', 5000));
+    if (op.id === 'drowned-crown') this.later(6, () => hud.set({ subtitle: { speaker: 'The Gilded Reach', line: 'The Crown is yours. Your legend sails on: keep plundering.' } }));
+    void this.save(true);
+  }
+
+  private pushObjective() {
+    const op = this.op, a = this.p.active;
+    if (!op || !a) {
+      hud.set({ objective: this.course ? { title: 'Course set', detail: 'Follow the compass marker', x: this.course.x, z: this.course.z } : null });
+      return;
+    }
+    const isl = this.w.islands.list.find((i) => i.id === op.island);
+    const need = op.count ?? 1;
+    let detail = op.blurb;
+    if (op.kind === 'treasure') detail = `Chests found: ${a.found.length} / ${Math.min(need, a.found.length + this.digMap.size)}`;
+    if (op.kind === 'sink' || op.kind === 'convoy') detail = `Ships taken: ${a.sunk} / ${need}`;
+    if (op.kind === 'assault') detail = `Defenders beaten: ${a.killed} / ${need}`;
+    if (op.kind === 'boss') detail = a.sunk ? 'Dig up the Crown' : 'Sink the Iron Sovereign';
+    // Point at the nearest dig site when ashore, else the island.
+    let tx = isl?.center.x, tz = isl?.center.z;
+    if (this.mode === 'land' && isl) {
+      const s = this.nearestDigAny(isl);
+      if (s) { tx = s.pos.x; tz = s.pos.z; detail += ` · ${s.clue}`; }
+    }
+    hud.set({ objective: { title: op.title, detail, x: tx, z: tz } });
+  }
+
+  private nearestDigAny(isl: IslandInfo) {
+    const p = this.w.land.player?.pos;
+    let best: DigSite | null = null, bd = Infinity;
+    for (const s of isl.digSites) {
+      if (!this.digMap.has(s.id)) continue;
+      const d = p ? Math.hypot(s.pos.x - p.x, s.pos.z - p.z) : 0;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  private speak(lines?: [string, string][]) {
+    if (!lines?.length) return;
+    lines.forEach(([speaker, line], i) => {
+      this.later(i * 4.5, () => hud.set({ subtitle: { speaker, line } }));
+    });
+    this.later(lines.length * 4.5, () => hud.set({ subtitle: null }));
+  }
+
+  // ---------------------------------------------------------------- world
+
+  private tickWeather(dt: number) {
+    const { env } = this.w;
+    const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
+    // The eye of the storm is always stormy.
+    const storm = ISLANDS.find((i) => i.id === 'storms-eye')!;
+    if (me && Math.hypot(me.x - storm.x, me.z - storm.z) < 1100) {
+      if (env.weather !== 'storm') env.setWeather('storm', 25);
+      this.weatherT = 60;
+      return;
+    }
+    this.weatherT -= dt;
+    if (this.weatherT > 0) return;
+    const rng = Math.random();
+    const next: Weather = rng < 0.45 ? 'clear' : rng < 0.7 ? 'cloudy' : rng < 0.82 ? 'fog' : rng < 0.95 ? 'rain' : 'storm';
+    env.setWeather(next, 40);
+    this.weatherT = 180 + Math.random() * 240;
+  }
+
+  private islandMarkers(): MapMarker[] {
+    return this.w.islands.list.map((i) => ({ id: `${MARK}isl:${i.id}`, kind: i.port ? 'port' : 'island', x: i.center.x, z: i.center.z, label: i.name }));
+  }
+
+  private pushHud() {
+    const { naval, land, env, engine, audio } = this.w;
+    const prompt = this.contextPrompt();
+    const cur = hud.get().prompt;
+    const landPrompt = this.mode === 'land' && land.dig.prompt;
+    if (!landPrompt && cur?.text !== 'Board') {
+      if (prompt && cur?.text !== prompt.text) hud.set({ prompt: { text: prompt.text, action: 'board' } });
+      if (!prompt && cur && cur.action === 'board' && cur.text !== 'Board') hud.set({ prompt: null });
+    }
+
+    // Markers: islands, objective, dig sites and the captain on foot. Other systems own their own prefixes.
+    const mine: MapMarker[] = this.islandMarkers();
+    const obj = hud.get().objective;
+    if (obj?.x !== undefined && obj.z !== undefined) mine.push({ id: `${MARK}obj`, kind: 'objective', x: obj.x, z: obj.z, label: obj.title });
+    if (this.mode === 'land' && land.player) {
+      mine.push({ id: `${MARK}me`, kind: 'player', x: land.player.pos.x, z: land.player.pos.z, heading: land.player.yaw });
+      const isl = this.landing?.island;
+      if (isl) for (const s of isl.digSites) if (this.digMap.has(s.id)) mine.push({ id: `${MARK}dig:${s.id}`, kind: 'dig', x: s.pos.x, z: s.pos.z });
+    }
+    const others = hud.get().markers.filter((m) => !m.id.startsWith(MARK) && !(this.mode === 'land' && m.kind === 'player'));
+    hud.set({
+      markers: [...others, ...mine],
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      notoriety: naval.notoriety,
+      stats: { fps: Math.round(engine.stats.fps), backend: engine.stats.backend, tier: engine.quality.tier },
+      captain: this.captainCard(),
+    });
+    if (this.mode === 'land' && land.player) hud.set({ compass: land.player.camera.yaw ?? hud.get().compass });
+
+    // Music follows danger.
+    const nearFoe = naval.ships.some((s) => s.faction === 'navy' && s.alive && !s.surrendered && naval.player && s.position.distanceTo(naval.player.position) < 450);
+    if (this.mode === 'sea') {
+      if (nearFoe) this.combatT = Math.max(this.combatT, 8);
+      audio.music(this.combatT > 0 ? 'battle' : 'sail');
+      audio.setAmbience({ wind: clamp(env.windSpeed / 18, 0.2, 1), rain: env.storminess });
+    } else if (this.mode === 'land') {
+      const alerted = land.enemies.some((e) => e.alive && e.target !== null);
+      audio.music(alerted ? 'battle' : 'calm');
+      audio.setAmbience({ rain: env.storminess });
+    }
+    if (this.mode === 'sea' || this.mode === 'land') this.pushObjective();
+  }
+
+  private captainCard() {
+    const s = this.p.stats;
+    const done = this.p.done.length;
+    const rank = done >= 10 ? 'Pirate King' : done >= 7 ? 'Commodore of the Black' : done >= 4 ? 'Captain' : done >= 2 ? 'First Mate' : 'Castaway';
+    return {
+      name: this.p.captain, rank,
+      stats: [
+        { label: 'Plunder', value: `${s.plunder.toLocaleString()} gold` },
+        { label: 'Ships taken', value: String(s.sunk) },
+        { label: 'Chests dug', value: String(s.digs) },
+        { label: 'Foes beaten', value: String(s.kills) },
+        { label: 'Story', value: `${done} / ${STORY.length}` },
+        { label: 'Time at sea', value: `${Math.floor(s.seconds / 3600)}h ${Math.floor((s.seconds % 3600) / 60)}m` },
+      ],
+    };
+  }
+
+  // ---------------------------------------------------------------- commands from the interface
+
+  private async command(c: Command) {
+    const { engine, naval } = this.w;
+    switch (c.type) {
+      case 'start':
+        if (this.mode === 'title') this.transition(() => this.startPlaying());
+        break;
+      case 'newGame':
+        if (this.mode !== 'title') break;
+        await this.closeRun('abandoned');
+        this.p = { ...newProgress(), settings: this.p.settings };
+        this.p.ship = this.startSpot();
+        this.placeShip(new THREE.Vector3(this.p.ship.x, 0, this.p.ship.z), this.p.ship.heading);
+        this.transition(() => this.startPlaying());
+        break;
+      case 'respawn':
+        if (this.mode === 'dead') this.respawn();
+        break;
+      case 'quitToTitle':
+        await this.save(true);
+        location.reload();
+        break;
+      case 'menu':
+        engine.paused = c.menu !== null && c.menu !== 'map';
+        if (c.menu === 'operations') this.refreshOperations();
+        document.exitPointerLock?.();
+        break;
+      case 'resume':
+        engine.paused = false;
+        hud.set({ menu: null });
+        break;
+      case 'startOperation':
+        await this.startOperation(c.id);
+        break;
+      case 'setCourse':
+        this.course = { x: c.x, z: c.z };
+        hud.toast('Course set', 'info', 1800);
+        this.pushObjective();
+        break;
+      case 'fastTravel': {
+        const isl = this.w.islands.list.find((i) => i.id === c.islandId);
+        if (!isl || this.mode !== 'port' && this.mode !== 'sea') break;
+        if (this.combatT > 0) { hud.toast('Not with enemies about!', 'warn'); break; }
+        const a = isl.anchorages[0] ?? isl.center.clone().add(_v.set(isl.radius + 120, 0, 0));
+        hud.set({ menu: null });
+        engine.paused = false;
+        this.transition(() => {
+          const h = Math.atan2(isl.center.x - a.x, isl.center.z - a.z);
+          this.placeShip(a, h);
+          this.w.islands.warm(a.x, a.z);
+          this.enterSea();
+          this.w.env.setTimeOfDay((this.w.env.timeOfDay + 3) % 24);
+        });
+        break;
+      }
+      case 'buyShip': {
+        const r = await cloud.buyShip(c.id as ShipClass);
+        if (r.ok) { hud.toast(`The ${SHIPS[c.id as ShipClass].name} is yours`, 'loot'); this.w.audio.play('ui_buy'); await cloud.selectShip(c.id as ShipClass); this.refitShip(); }
+        else hud.toast(this.why(r.reason), 'warn');
+        break;
+      }
+      case 'selectShip': {
+        const r = await cloud.selectShip(c.id as ShipClass);
+        if (r.ok) this.refitShip(); else hud.toast(this.why(r.reason), 'warn');
+        break;
+      }
+      case 'buyUpgrade': {
+        const r = await cloud.buyUpgrade(c.id as UpgradeTrack);
+        if (r.ok) { hud.toast('Upgrade fitted', 'loot'); this.w.audio.play('ui_buy'); this.refitShip(); }
+        else hud.toast(this.why(r.reason), 'warn');
+        break;
+      }
+      case 'buyAmmo': {
+        const r = await cloud.buyAmmo(c.ammo as AmmoId);
+        if (r.ok) { hud.toast(`${AMMO[c.ammo as AmmoId].name} in the magazine`, 'loot'); this.w.audio.play('ui_buy'); naval.unlockedAmmo = r.owned.ammo; }
+        else hud.toast(this.why(r.reason), 'warn');
+        break;
+      }
+      case 'quality':
+        engine.setQuality(c.tier === 'auto' ? engine.quality.tier : c.tier);
+        this.w.post.setQuality();
+        this.w.audio.setQuality(engine.quality.tier);
+        break;
+      case 'setting':
+        this.p.settings[c.key] = c.value;
+        this.applySettings({ [c.key]: c.value });
+        break;
+      default:
+        break;
+    }
+  }
+
+  private why(reason: string | null) {
+    if (reason === 'not-enough') return 'Not enough treasure';
+    if (reason === 'owned' || reason === 'already') return 'Already yours';
+    if (reason === 'level') return 'Buy the earlier levels first';
+    if (reason === 'max-level') return 'Fully upgraded';
+    if (reason === 'shop' || reason === 'rewards') return 'Easy there: too many orders at once';
+    return 'The shipwright shakes her head';
+  }
+
+  /** After buying a ship or upgrade in port, rebuild the player's ship with the new class and levels. */
+  private refitShip() {
+    const s = this.w.naval.player;
+    if (!s) return;
+    this.p.ship = { ...this.p.ship, x: s.position.x, z: s.position.z, heading: s.heading };
+    const ns = this.spawnShip(hud.get().owned?.ship ?? s.cls);
+    ns.anchored = this.mode !== 'sea';
+    if (this.mode !== 'sea') this.w.naval.setControlsEnabled(false);
+    const up = hud.get().owned?.upgrades;
+    this.w.land.player?.setUpgrades({ blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0 });
+    void this.save(true);
+  }
+
+  private applySettings(s: Record<string, number | boolean | string>) {
+    const { engine, audio } = this.w;
+    for (const [k, v] of Object.entries(s)) {
+      if (k === 'master' || k === 'music' || k === 'sfx') audio.setVolume(k, Number(v));
+      if (k === 'mouseSens' || k === 'touchSens') engine.input.sensitivity = Number(v);
+      if (k === 'invertY') engine.input.invertY = !!v;
+    }
+  }
+
+  // ---------------------------------------------------------------- saving
+
+  private async save(now = false) {
+    const s = this.w.naval.player;
+    if (s && s.alive && this.mode !== 'title') this.p.ship = { x: s.position.x, z: s.position.z, heading: s.heading, cls: s.cls };
+    const r = await cloud.save(this.p as unknown as Record<string, unknown>);
+    if (now) await cloud.flush();
+    if (r.status === 'conflict' && r.data) {
+      this.p = parseProgress(r.data);
+      hud.toast('Loaded newer progress from another device', 'info');
+    }
+    hud.set({ hasSave: true });
+  }
+}

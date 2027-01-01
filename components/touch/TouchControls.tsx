@@ -226,7 +226,7 @@ function Controls({ mode }: { mode: Mode }) {
     setDown((v) => ({ ...v, [pad.id]: true }));
   };
 
-  const interactPad: Pad = { id: 'interact', action: 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: 266, y: 136, d: 58, hold: true };
+  const interactPad: Pad = { id: 'interact', action: prompt?.action ?? 'interact', icon: 'hand', label: prompt?.text ?? 'Interact', x: mode === 'land' ? 266 : 300, y: mode === 'land' ? 136 : 250, d: 58, hold: true };
 
   return (
     <motion.div
@@ -258,7 +258,7 @@ function Controls({ mode }: { mode: Mode }) {
         return <PadButton key={p.id} pad={p} u={u} on={on} wait={wait} icon={icon} flip={p.id === 'fireLeft'} onDown={(e) => press(e, p)} />;
       })}
       <AnimatePresence>
-        {mode === 'land' && prompt && (
+        {(mode === 'land' || mode === 'sea' || mode === 'port') && prompt && (
           <motion.div key="interact" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 400, damping: 24 }}>
             <PadButton pad={interactPad} u={u} on={!!down.interact} wait={prompt.hold ? prompt.progress ?? 0 : 1} icon="hand" onDown={(e) => press(e, interactPad)} gold />
           </motion.div>
