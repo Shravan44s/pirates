@@ -29,7 +29,7 @@ export class Band {
     for (const m of this.members) {
       if (!m.alive || m.mode !== 'fight' || !m.gun?.loaded || !m.target || m.act !== 'none') continue;
       const d = m.target.pos.distanceTo(m.pos);
-      if (d > 5 && d < (m.gun.kind === 'musket' ? 42 : 18)) ready++;
+      if (d > 5 && d < (m.gun.kind === 'musket' ? 42 : 16)) ready++;
     }
     if (ready >= 2) { this.volleyAt = time + 1.4; this.onVolley(this); }
     else this.nextVolley = time + 0.5;

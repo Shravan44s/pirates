@@ -18,7 +18,7 @@ import { Rng, angleDiff, clamp, damp, dampAngle } from '../core/math';
 import type { Engine } from '../core/engine';
 import type { Character, GroundFn } from './character';
 import { BladeSweep, hostile, type CombatWorld, type Fighter, type Hit, type HitResult, type Team } from './combat';
-import { GUNS, Loader, musketMuzzle, type GunKind } from './guns';
+import { Loader, isLongGun, musketMuzzle, type GunKind } from './guns';
 import type { Band, Squad } from './squad';
 
 export type NpcKind = 'marine' | 'officer' | 'rival' | 'crew';
@@ -48,6 +48,9 @@ export interface SquadServices {
   /** Builds a dressed character for a kind (the caller owns assets and variants). */
   makeChar: (kind: NpcKind, seed: number) => Character;
 }
+
+/** How far each gun is worth firing from. */
+const gunReach = (k: GunKind) => (k === 'musket' ? 42 : k === 'pistol' ? 18 : 10);
 
 export const teamOf = (k: NpcKind): Team => (k === 'crew' ? 'crew' : k === 'rival' ? 'rival' : 'navy');
 
@@ -118,8 +121,8 @@ export class Npc implements Fighter {
     // Marines carry muskets, officers pistols; pirates and the crew whatever they could get.
     const r = this.rng.next();
     const gun: GunKind | null = kind === 'marine' ? 'musket' : kind === 'officer' ? 'pistol'
-      : kind === 'rival' ? (r < 0.5 ? 'pistol' : r < 0.75 ? 'musket' : null) : r < 0.45 ? 'pistol' : r < 0.8 ? 'musket' : null;
-    this.gun = gun ? new Loader(gun, s.combat.s.audio) : null;
+      : kind === 'rival' ? (r < 0.4 ? 'pistol' : r < 0.6 ? 'musket' : r < 0.8 ? 'blunderbuss' : null) : r < 0.45 ? 'pistol' : r < 0.8 ? 'musket' : null;
+    this.gun = gun ? new Loader(gun, s.combat.s.audio, level) : null;
     this.home.copy(at);
     this.pos.copy(at);
     this.prev.copy(at);
@@ -285,13 +288,13 @@ export class Npc implements Fighter {
     if (this.act === 'block') { this.faceTo(t.pos, dt, 10); return 0; }
     const g = this.gun;
     if (g && this.act === 'none') {
-      const range = g.kind === 'musket' ? 42 : 18;
+      const range = gunReach(g.kind);
       // Shoot from range: with the band's volley when there is one, else when it is our turn.
       const volley = this.band?.volleyAt ?? -1;
       const inRange = d > 4.5 && d < range;
       if (g.loaded && inRange && (!this.hasToken || d > 7)) {
         if (volley > this.time && this.clearShot(t)) { this.startAim(volley + this.rng.range(0, 0.18)); return 0; }
-        if (!this.band && this.shootT <= 0 && this.clearShot(t)) { this.startAim(this.time + GUNS[g.kind].aimTime * (1.15 - 0.05 * this.level)); return 0; }
+        if (!this.band && this.shootT <= 0 && this.clearShot(t)) { this.startAim(this.time + g.stats.aimTime * (1.15 - 0.05 * this.level)); return 0; }
       }
       if (this.shootT <= 0) this.shootT = this.rng.range(1.5, 3.5);
       // Empty with the enemy still some way off: fall back (to cover if any) and load.
@@ -440,14 +443,15 @@ export class Npc implements Fighter {
       _d.set(t.pos.x, t.pos.y + 1.2, t.pos.z);
       const muzzle = this.muzzle(_a, _d);
       _d.sub(muzzle).normalize();
-      const st = GUNS[g.kind];
+      const st = g.stats;
       // Steady at close range and against people; the captain is harder to hit (and only so often).
       const atHero = t === this.s.combat.hero;
-      const hero = atHero && !squad.permitShot();
-      const spread = (hero ? 0.2 : 0.015) + Math.max(0, 0.05 - 0.008 * this.level) + d * (atHero ? 0.0035 : 0.0015);
-      this.s.combat.shoot(this, muzzle, _d, st.range, st.damage * NPC_SHOT * (1 + 0.15 * (this.level - 1)), spread);
+      const miss = atHero && !squad.permitShot();
+      const spread = (miss ? 0.2 : 0.015) + Math.max(0, 0.05 - 0.008 * this.level) + d * (atHero ? 0.0035 : 0.0015);
+      const pellets = st.pellets, dmg = (st.damage * NPC_SHOT) / (pellets > 1 ? 2 : 1);
+      for (let i = 0; i < pellets; i++) this.s.combat.shoot(this, muzzle, _d, st.range, dmg, pellets > 1 ? st.spread + spread : spread);
       const fx = this.s.combat.s;
-      fx.audio.play(st.sound, { pos: muzzle, rate: 0.92 + this.rng.range(0, 0.16) });
+      fx.audio.play(st.sound, { pos: muzzle, rate: st.rate * (0.92 + this.rng.range(0, 0.16)) });
       fx.vfx.emit('muzzle', muzzle.clone(), { dir: _d.clone(), scale: st.smoke * 0.85 });
       fx.vfx.emit('cannonSmoke', muzzle.clone().addScaledVector(_d, 0.7), { dir: _d.clone(), scale: st.smoke * 0.15, count: 4 });
       c.flinch('pistolShoot', { speed: 1.2 });
@@ -459,10 +463,11 @@ export class Npc implements Fighter {
   }
 
   private muzzle(out: THREE.Vector3, at: THREE.Vector3) {
-    if (this.gun?.kind === 'musket') {
+    const k = this.gun?.kind;
+    if (isLongGun(k)) {
       this.char.bones.hand_r.getWorldPosition(out);
       _v.subVectors(at, out).normalize();
-      return musketMuzzle(this.char, _v, out);
+      return musketMuzzle(this.char, _v, out, k);
     }
     return this.char.muzzlePoint(out);
   }
@@ -481,7 +486,7 @@ export class Npc implements Fighter {
     this.act = 'reload';
     this.actT = 0;
     this.holster();
-    if (this.gun?.kind === 'musket') this.char.setGear('swordHand', false);
+    if (isLongGun(this.gun?.kind)) this.char.setGear('swordHand', false);
     this.cover = this.target ? squad.takeCover(this, this.target.pos) : null;
   }
 

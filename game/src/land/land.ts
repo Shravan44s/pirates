@@ -19,7 +19,7 @@ import { Character, type GroundFn } from './character';
 import { CombatWorld } from './combat';
 import { Dig, type Prompt } from './dig';
 import type { Npc, NpcKind } from './enemies';
-import { GunProps, musketMuzzle } from './guns';
+import { GunProps, isLongGun, musketMuzzle } from './guns';
 import { Hunt } from './hunt';
 import { CombatMarks, SIDE_COLOR } from './marks';
 import { Player, type PlayerUpgrades } from './player';
@@ -275,15 +275,16 @@ export class Land implements Tickable {
   /** Muskets in everyone's hands or on their backs, with the ramrod while loading. */
   private drawNpcGuns() {
     for (const n of this.squad.npcs) {
-      if (n.gun?.kind !== 'musket' || (n.mode === 'dead' && n.deadT > 11) || n.char.cameraDistance > 90) continue;
-      const g = n.gun, t = n.target;
+      const g = n.gun, k = g?.kind;
+      if (!g || !isLongGun(k) || (n.mode === 'dead' && n.deadT > 11) || n.char.cameraDistance > 90) continue;
+      const t = n.target;
       if (n.act === 'reload' && g.reloading) {
-        this.props.add(n.char, 'reload', null, g.stage === 'Ramrod' ? Math.min(1, (g.t - 0.42) / 0.42) : -1);
+        this.props.add(n.char, 'reload', null, g.stage === 'Ramrod' ? Math.min(1, (g.t - 0.42) / 0.42) : -1, k);
       } else if (n.alive && t && (n.act === 'aim' || n.time - n.firedAt < 0.45)) {
         n.char.bones.hand_r.getWorldPosition(_v);
         _d.set(t.pos.x, t.pos.y + 1.2, t.pos.z).sub(_v).normalize();
-        this.props.add(n.char, 'aim', _d);
-      } else this.props.add(n.char, 'slung', null);
+        this.props.add(n.char, 'aim', _d, -1, k);
+      } else this.props.add(n.char, 'slung', null, -1, k);
     }
   }
 
@@ -306,7 +307,8 @@ export class Land implements Tickable {
         const age = n.time - n.glint.at;
         const k = n.glint.kind;
         if (k === 'shot') {
-          if (n.gun?.kind === 'musket' && n.target) { n.char.bones.hand_r.getWorldPosition(_w); _d.set(n.target.pos.x, n.target.pos.y + 1.2, n.target.pos.z).sub(_w).normalize(); musketMuzzle(n.char, _d, _v); }
+          const k = n.gun?.kind;
+          if (isLongGun(k) && n.target) { n.char.bones.hand_r.getWorldPosition(_w); _d.set(n.target.pos.x, n.target.pos.y + 1.2, n.target.pos.z).sub(_w).normalize(); musketMuzzle(n.char, _d, _v, k); }
           else n.char.muzzlePoint(_v);
         } else n.char.bladePoint(0.95, _v);
         const bright = Math.min(1, age / 0.08) * (0.75 + 0.25 * Math.sin(now * 40));

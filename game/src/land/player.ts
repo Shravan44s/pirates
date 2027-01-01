@@ -8,7 +8,8 @@
  *   guns     flintlock pistol and musket: one ball each, then a loading cycle (powder, ball, ramrod, prime) that starts
  *            by itself after the shot (R starts it too) and must finish before the next shot. Right mouse aims over
  *            the shoulder with a gentle pull onto the nearest enemy; firing from the hip snaps to the target in front.
- *   bombs    G throws a powder bomb.
+ *   grenade  G lobs a grenade onto the opponent in front (or where the reticle meets the ground); one at a time.
+ *   Only the weapons the captain owns are in the wheel (story/data WEAPONS and the shipyard's upgrades).
  * Health comes back on its own after a few seconds out of harm's way.
  */
 import * as THREE from 'three/webgpu';
@@ -20,7 +21,8 @@ import { ThirdPersonCamera } from './camera';
 import type { Character, GroundFn } from './character';
 import type { ClipName } from './clips';
 import { BladeSweep, SWING, type CombatWorld, type Fighter, type Hit, type HitResult } from './combat';
-import { GUNS, Loader, musketMuzzle, type GunKind, type GunProps } from './guns';
+import { Loader, isLongGun, musketMuzzle, type GunKind, type GunProps } from './guns';
+import { weaponAt } from '../story/data';
 
 const RADIUS = 0.32, HALF = 0.55, GRAVITY = 18, JUMP = 5.6;
 const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 1.35, SWIM = 2.4;
@@ -38,6 +40,10 @@ const REGEN_WAIT = 3.5, REGEN_RATE = 9;
 
 type State = 'free' | 'lunge' | 'attack' | 'roll' | 'busy' | 'dead' | 'stagger';
 export type PlayerWeapon = 'cutlass' | GunKind;
+/** Upgrade levels 0..5 (story/data UPGRADES). Musket, blunderbuss and grenades at 0 are not owned yet. */
+export interface PlayerUpgrades { blade?: number; pistol?: number; vitality?: number; musket?: number; blunderbuss?: number; grenades?: number }
+/** Grenade blast radius (m) and fuse (s). */
+const BLAST = 4.5, FUSE = 1.5;
 
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3();
 
@@ -58,7 +64,11 @@ export class Player implements Fighter {
   maxHp = 100;
   stamina = 1;
   weapon: PlayerWeapon = 'cutlass';
-  bombs = 3;
+  /** The weapons the captain owns, in wheel order. */
+  owned: PlayerWeapon[] = ['cutlass', 'pistol'];
+  /** Grenade upgrade level (0 = none), and 0..1 until the next one is ready. */
+  grenadeLevel = 0;
+  grenadeCharge = 1;
   carrying = false;
   /** While true (digging, opening a chest, cutscenes) movement and weapons are off. */
   locked = false;
@@ -100,7 +110,6 @@ export class Player implements Fighter {
   private slide: THREE.Vector3 | null = null;
   private lastYaw = 0;
   private bladePower = 1;
-  private gunPower = 1;
 
   constructor(readonly char: Character, private engine: Engine, private combat: CombatWorld, private ground: GroundFn, private hooks: PlayerHooks, at: THREE.Vector3, yaw: number) {
     const { world, R } = engine.physics;
@@ -124,7 +133,7 @@ export class Player implements Fighter {
     this.camera.ignore = this.collider.handle;
     this.camera.reset(at, yaw);
     const audio = combat.s.audio;
-    this.guns = { pistol: new Loader('pistol', audio), musket: new Loader('musket', audio) };
+    this.guns = { pistol: new Loader('pistol', audio), musket: new Loader('musket', audio), blunderbuss: new Loader('blunderbuss', audio) };
     this.setWeapon('cutlass');
   }
 
@@ -142,7 +151,7 @@ export class Player implements Fighter {
   get guarding() { return this.blocking; }
 
   setWeapon(w: PlayerWeapon) {
-    if (this.carrying) return;
+    if (this.carrying || !this.owned.includes(w)) return;
     // Putting a gun away mid-load loses the cycle; it starts again when the gun comes back out.
     if (this.gun && this.gun.reloading && w !== this.weapon) { this.gun.cancel(); this.char.cancelFlinch(); }
     this.weapon = w;
@@ -152,7 +161,7 @@ export class Player implements Fighter {
     c.setGear('pistolHand', w === 'pistol');
     c.setGear('pistolHip', w !== 'pistol');
     const g = this.gun;
-    if (g) { this.camera.aimFov = GUNS[g.kind].fov; this.camera.aimDist = g.kind === 'musket' ? 1.25 : 1.5; }
+    if (g) { this.camera.aimFov = g.stats.fov; this.camera.aimDist = g.kind === 'musket' ? 1.25 : 1.5; }
     if (w === 'cutlass') { this.camera.aiming = false; c.setUpper(null); }
     else c.setUpper(null);
     // An empty gun drawn: start loading at once.
@@ -188,7 +197,6 @@ export class Player implements Fighter {
   /** Upgrade levels (0..5) from the shipyard: cutlass and gun damage, captain's health. */
   setUpgrades(u: { blade?: number; pistol?: number; vitality?: number }) {
     this.bladePower = 1 + 0.18 * (u.blade ?? 0);
-    this.gunPower = 1 + 0.2 * (u.pistol ?? 0);
     const k = this.hp / this.maxHp;
     this.maxHp = 150 + 30 * (u.vitality ?? 0);
     this.hp = Math.round(this.maxHp * k);
@@ -220,7 +228,12 @@ export class Player implements Fighter {
     if (!this.locked && !this.carrying && !this.swimming && (this.state === 'free' || this.state === 'stagger')) {
       if (input.consume('weapon1')) this.setWeapon('cutlass');
       if (input.consume('weapon2')) this.setWeapon(this.weapon === 'pistol' ? 'cutlass' : 'pistol');
-      if (input.consume('weapon3')) this.setWeapon(this.weapon === 'musket' ? 'cutlass' : 'musket');
+      // 3 cycles through the long guns owned (musket, blunderbuss), then back to the cutlass.
+      if (input.consume('weapon3')) {
+        const longs = this.owned.filter((w) => isLongGun(w as GunKind));
+        const i = longs.indexOf(this.weapon);
+        this.setWeapon(i < 0 ? longs[0] ?? 'cutlass' : longs[i + 1] ?? 'cutlass');
+      }
     }
     const armed = !this.locked && !this.carrying && !this.swimming && this.state !== 'roll' && this.state !== 'stagger';
     const gun = this.gun;
@@ -239,8 +252,9 @@ export class Player implements Fighter {
 
     // Dodge roll: cancels a swing at any point.
     if (input.consume('dodge') && (free || this.state === 'stagger') && !this.locked && !this.carrying && !this.swimming && this.grounded && this.stamina > 0.12) this.startRoll();
-    // Throw a bomb.
-    if (input.consume('throw') && armed && this.state === 'free' && this.bombs > 0 && this.throwT < 0 && !c.upperBusy) {
+    // Throw a grenade (once one is ready).
+    if (this.grenadeLevel > 0 && this.grenadeCharge < 1) this.grenadeCharge = Math.min(1, this.grenadeCharge + dt / weaponAt('grenade', this.grenadeLevel).reload);
+    if (input.consume('throw') && armed && this.state === 'free' && this.grenadeLevel > 0 && this.grenadeCharge >= 1 && this.throwT < 0 && !c.upperBusy) {
       this.throwT = 0;
       c.setGear('bombHand', true);
       c.flinch('throw', { speed: 1.3 });
@@ -459,7 +473,7 @@ export class Player implements Fighter {
   }
 
   private fire() {
-    const c = this.char, gun = this.gun!, st = GUNS[gun.kind];
+    const c = this.char, gun = this.gun!, st = gun.stats;
     const aiming = this.aimingGun;
     gun.fired();
     this.firedAt = this.time;
@@ -472,27 +486,34 @@ export class Player implements Fighter {
     if (target) _t.set(target.pos.x, target.pos.y + 1.25, target.pos.z);
     else _t.copy(origin).addScaledVector(dir, 50);
     if (!aiming) this.yaw = Math.atan2(_t.x - this.pos.x, _t.z - this.pos.z);
-    this.muzzle(_v, _t);
-    const d = _f.subVectors(_t, _v).normalize();
-    const res = this.combat.shoot(this, _v, d, st.range, st.damage * this.gunPower, target ? 0 : st.spread * (aiming ? 0.15 : 1));
-    if (res.target) this.tally.shotHits++;
+    const muzzle = this.muzzle(_v, _t).clone();
+    const d = _f.subVectors(_t, muzzle).normalize().clone();
+    // The blunderbuss sprays a cone of shot; the others fire one ball, steady when aimed or locked on.
+    let hits = 0;
+    for (let i = 0; i < st.pellets; i++) {
+      const spread = st.pellets > 1 ? st.spread : target ? 0 : st.spread * (aiming ? 0.15 : 1);
+      if (this.combat.shoot(this, muzzle, d, st.range, st.damage, spread).target) hits++;
+    }
+    if (hits) this.tally.shotHits++;
     const fx = this.combat.s;
-    fx.audio.play(st.sound, { pos: _v });
-    fx.vfx.emit('muzzle', _v.clone(), { dir: d.clone(), scale: st.smoke });
-    fx.vfx.emit('cannonSmoke', _v.clone().addScaledVector(d, 0.6), { dir: d.clone(), scale: st.smoke * 0.16, count: 5 });
-    fx.vfx.shake?.(gun.kind === 'musket' ? 0.22 : 0.12);
-    this.camera.kick(gun.kind === 'musket' ? 0.05 : 0.025);
-    c.flinch('pistolShoot', { speed: gun.kind === 'musket' ? 1.1 : 1.4 });
+    fx.audio.play(st.sound, { pos: muzzle, rate: st.rate });
+    fx.vfx.emit('muzzle', muzzle.clone(), { dir: d, scale: st.smoke });
+    fx.vfx.emit('cannonSmoke', muzzle.clone().addScaledVector(d, 0.6), { dir: d, scale: st.smoke * 0.16, count: 5 });
+    const big = gun.kind !== 'pistol';
+    fx.vfx.shake?.(big ? 0.25 : 0.12);
+    this.camera.kick(big ? 0.05 : 0.025);
+    c.flinch('pistolShoot', { speed: big ? 1.1 : 1.4 });
     c.recoil(gun.kind);
     this.hooks.onShot();
   }
 
   /** The muzzle of the gun in hand, aimed at `at`. */
   private muzzle(out: THREE.Vector3, at: THREE.Vector3) {
-    if (this.weapon === 'musket') {
+    const w = this.weapon;
+    if (isLongGun(w)) {
       this.char.bones.hand_r.getWorldPosition(out);
       _f.subVectors(at, out).normalize();
-      return musketMuzzle(this.char, _f, out);
+      return musketMuzzle(this.char, _f, out, w);
     }
     return this.char.muzzlePoint(out);
   }
@@ -519,7 +540,7 @@ export class Player implements Fighter {
     c.setUpper(null, { fade: 0.1 });
     const clip = c.template.body.clips.get('pistolReload');
     // The reload clip stretched over the whole cycle; the musket's ramrod strokes are added by the props.
-    c.flinch('pistolReload', { speed: (clip?.duration ?? 1.67) / GUNS[gun.kind].reload });
+    c.flinch('pistolReload', { speed: (clip?.duration ?? 1.67) / gun.stats.reload });
   }
 
   private stepReload(dt: number) {
@@ -548,11 +569,25 @@ export class Player implements Fighter {
     this.throwT += dt;
     if (this.throwT > 0.45 && c.hasGear('bombHand')) {
       c.setGear('bombHand', false);
-      this.bombs--;
-      const { dir } = this.camera.aimRay(_o, _d);
+      this.grenadeCharge = 0;
+      const w = weaponAt('grenade', this.grenadeLevel);
       c.bladePoint(0, _v);
-      const vel = new THREE.Vector3(dir.x, Math.max(dir.y, -0.1) + 0.45, dir.z).normalize().multiplyScalar(11);
-      this.combat.throwBomb(this, _v.clone(), vel);
+      // Lob it onto the opponent in front, else where the reticle meets the ground, within the grenade's range.
+      const f = this.combat.pickTarget(this, this.intentYaw(), w.range, 0.8);
+      if (f) _t.copy(f.pos);
+      else {
+        const { origin, dir } = this.camera.aimRay(_o, _d);
+        let r = 4;
+        for (; r < w.range + 4; r += 1) if (origin.y + dir.y * r < this.ground(origin.x + dir.x * r, origin.z + dir.z * r)) break;
+        _t.copy(origin).addScaledVector(dir, r);
+        const flat = Math.hypot(_t.x - this.pos.x, _t.z - this.pos.z);
+        if (flat > w.range) _t.set(this.pos.x + ((_t.x - this.pos.x) / flat) * w.range, 0, this.pos.z + ((_t.z - this.pos.z) / flat) * w.range);
+        _t.y = this.ground(_t.x, _t.z);
+      }
+      const T = clamp(Math.hypot(_t.x - _v.x, _t.z - _v.z) / 13, 0.45, 1.3);
+      const vel = new THREE.Vector3((_t.x - _v.x) / T, (_t.y + 0.1 - _v.y) / T + 0.5 * 9.81 * T, (_t.z - _v.z) / T);
+      this.combat.throwBomb(this, _v.clone(), vel, FUSE - 0.2 + T * 0.3, w.damage, BLAST);
+      this.combat.s.audio.play('bomb_fuse', { pos: _v, volume: 0.6 });
     }
     if (!c.upperBusy) this.throwT = -1;
   }
@@ -608,7 +643,7 @@ export class Player implements Fighter {
     this.hp = this.maxHp;
     this.stamina = 1;
     this.state = 'free';
-    this.guns.pistol.loaded = this.guns.musket.loaded = true;
+    for (const g of Object.values(this.guns)) { g.loaded = true; g.cancel(); }
     this.char.stop(0.3);
     this.teleport(at);
   }
@@ -628,7 +663,7 @@ export class Player implements Fighter {
     // Who an attack would go for (the marker shows it): the one being fought, else the best one in front.
     if (this.state === 'attack' || this.state === 'lunge') this.focus = this.lockTarget?.alive ? this.lockTarget : null;
     else if (!this.locked && !this.carrying) {
-      const range = this.gun && this.aimingGun ? GUNS[this.gun.kind].range : LOCK_RANGE;
+      const range = this.gun && this.aimingGun ? this.gun.stats.range : LOCK_RANGE;
       this.focus = this.aimingGun ? this.aimTarget(this.camera.aimRay(_o, _d).origin, _d, range, 0.14) : this.combat.pickTarget(this, this.intentYaw(), range);
     } else this.focus = null;
     if (this.camera.aiming) {
@@ -654,27 +689,31 @@ export class Player implements Fighter {
       hud.patch('player', {
         hp: Math.round(this.hp), maxHp: this.maxHp, stamina: Math.round(this.stamina * 100) / 100, weapon: this.weapon, ammo: this.ammo, maxAmmo: 1,
         reloading: this.reloading, carrying: this.carrying, reload: g?.reloading ? Math.round(g.t * 100) / 100 : g && !g.loaded ? 0 : 1, reloadStage: g?.stage ?? null,
+        weapons: this.owned, grenade: this.grenadeLevel > 0 ? Math.round(this.grenadeCharge * 100) / 100 : undefined,
       });
       if (hud.get().aiming !== this.camera.aiming) hud.set({ aiming: this.camera.aiming });
       hud.set({ compass: this.camera.yaw + Math.PI });
     }
   }
 
-  /** The musket: in the hands (aiming, at the ready, loading with the ramrod) or slung on the back. */
+  /** The long guns: the one in hand (aiming, at the ready, loading with the ramrod), the others slung on the back. */
   private drawMusket() {
     const props = this.props;
-    if (!props || this.state === 'dead' && this.weapon !== 'musket') return;
-    const g = this.guns.musket;
-    if (this.weapon !== 'musket' || this.carrying || this.locked) { props.add(this.char, 'slung', null); return; }
-    if (g.reloading) {
-      const ram = g.stage === 'Ramrod' ? clamp((g.t - 0.42) / 0.42, 0, 1) : -1;
-      props.add(this.char, 'reload', null, ram);
-    } else if (this.aimingGun || this.time - this.firedAt < 0.4) {
-      const { origin, dir } = this.camera.aimRay(_o, _d);
-      _t.copy(origin).addScaledVector(dir, 40);
-      this.char.bones.hand_r.getWorldPosition(_v);
-      props.add(this.char, 'aim', _f.subVectors(_t, _v).normalize());
-    } else props.add(this.char, 'ready', null);
+    if (!props) return;
+    let slung = false;
+    for (const k of ['musket', 'blunderbuss'] as const) {
+      if (!this.owned.includes(k)) continue;
+      const g = this.guns[k];
+      // One long gun on the back at a time (the other stays with the boat).
+      if (this.weapon !== k || this.carrying || this.locked || this.state === 'dead') { if (!slung && !isLongGun(this.weapon)) { slung = true; props.add(this.char, 'slung', null, -1, k); } continue; }
+      if (g.reloading) props.add(this.char, 'reload', null, g.stage === 'Ramrod' ? clamp((g.t - 0.42) / 0.42, 0, 1) : -1, k);
+      else if (this.aimingGun || this.time - this.firedAt < 0.4) {
+        const { origin, dir } = this.camera.aimRay(_o, _d);
+        _t.copy(origin).addScaledVector(dir, 40);
+        this.char.bones.hand_r.getWorldPosition(_v);
+        props.add(this.char, 'aim', _f.subVectors(_t, _v).normalize(), -1, k);
+      } else props.add(this.char, 'ready', null, -1, k);
+    }
   }
 
   dispose() {

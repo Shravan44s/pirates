@@ -11,7 +11,7 @@ import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
 export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
 export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain' | 'treasure' | 'quests' | 'board';
 export type Ammo = 'round' | 'chain' | 'grape' | 'fire';
-export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel' | 'musket';
+export type Weapon = 'cutlass' | 'pistol' | 'bomb' | 'shovel' | 'musket' | 'blunderbuss';
 
 export interface MapMarker {
   id: string;
@@ -60,6 +60,10 @@ export interface HudState {
     reload?: number;
     /** The loading step under way: 'Powder' | 'Ball' | 'Ramrod' | 'Prime', or null. */
     reloadStage?: string | null;
+    /** The weapons the captain owns, in wheel order (1 cutlass, 2 pistol, 3 cycles the long guns). */
+    weapons?: Weapon[];
+    /** Grenades owned: 0..1 until the next one is ready (undefined: none owned). */
+    grenade?: number;
   };
   ship: {
     name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;

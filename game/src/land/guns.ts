@@ -6,31 +6,47 @@
 import * as THREE from 'three/webgpu';
 import type { AudioAPI } from '../core/types';
 import type { Character } from './character';
-import { GeoBuilder, M, SURF } from './geo';
+import { weaponAt } from '../story/data';
+import { GeoBuilder, M, SURF, lathe } from './geo';
 
-export type GunKind = 'pistol' | 'musket';
+export type GunKind = 'pistol' | 'musket' | 'blunderbuss';
 
 export interface GunStats {
   damage: number;
   /** Metres the ball flies. */
   range: number;
-  /** Random spread (radians-ish) from the hip; aimed shots use a fraction of it. */
+  /** Balls per shot (the blunderbuss sprays a handful). */
+  pellets: number;
+  /** Random spread (radians-ish) from the hip; aimed shots use a fraction of it. The blunderbuss's cone. */
   spread: number;
   /** Seconds for the full loading cycle. */
   reload: number;
   /** How long people other than the captain take to aim before firing (the telegraph). */
   aimTime: number;
   sound: string;
+  /** Pitch of the report. */
+  rate: number;
   /** Size of the muzzle flash and smoke. */
   smoke: number;
   /** Camera field of view when aiming with it. */
   fov: number;
 }
 
-export const GUNS: Record<GunKind, GunStats> = {
-  pistol: { damage: 60, range: 32, spread: 0.05, reload: 1.5, aimTime: 0.8, sound: 'pistol_fire', smoke: 0.4, fov: 40 },
-  musket: { damage: 110, range: 65, spread: 0.035, reload: 2.5, aimTime: 1.1, sound: 'musket_fire', smoke: 0.65, fov: 30 },
+/** How each gun feels; damage, reload and range come from story/data WEAPONS at the owner's upgrade level. */
+const FEEL: Record<GunKind, Omit<GunStats, 'damage' | 'range' | 'reload' | 'pellets'>> = {
+  pistol: { spread: 0.05, aimTime: 0.8, sound: 'pistol_fire', rate: 1, smoke: 0.4, fov: 40 },
+  musket: { spread: 0.035, aimTime: 1.1, sound: 'musket_fire', rate: 1, smoke: 0.65, fov: 30 },
+  blunderbuss: { spread: 0.16, aimTime: 0.9, sound: 'musket_fire', rate: 0.75, smoke: 0.85, fov: 46 },
 };
+
+/** A gun's numbers at an upgrade level (1..5; 0 counts as 1). */
+export function gunStats(kind: GunKind, level = 1): GunStats {
+  const w = weaponAt(kind, Math.max(1, level));
+  return { ...FEEL[kind], damage: w.damage, range: w.range, reload: w.reload, pellets: Math.max(1, w.shots) };
+}
+
+/** Long guns are drawn as separate models (the pistol is part of the skinned gear). */
+export const isLongGun = (k: string | null | undefined): k is 'musket' | 'blunderbuss' => k === 'musket' || k === 'blunderbuss';
 
 /** The loading cycle: where each step starts, as a fraction of the reload. */
 export const STAGES = [
@@ -48,9 +64,10 @@ export class Loader {
   t = -1;
   private stageIdx = -1;
 
-  constructor(public kind: GunKind, private audio?: AudioAPI) {}
+  stats: GunStats;
 
-  get stats() { return GUNS[this.kind]; }
+  constructor(public kind: GunKind, private audio?: AudioAPI, level = 1) { this.stats = gunStats(kind, level); }
+
   get reloading() { return this.t >= 0; }
   get stage(): StageName | null { return this.stageIdx >= 0 ? STAGES[this.stageIdx].name : null; }
 
@@ -124,6 +141,32 @@ function musketGeometry() {
   return b.build();
 }
 
+/** Blunderbuss: a short stock and a brass barrel that flares into a bell at the muzzle, about 0.95 m. Same frame. */
+function blunderbussGeometry() {
+  const b = new GeoBuilder();
+  const stock = new THREE.Shape();
+  stock.moveTo(-0.36, -0.12);
+  stock.lineTo(-0.33, 0.03);
+  stock.lineTo(-0.08, 0.025);
+  stock.lineTo(-0.02, -0.02);
+  stock.lineTo(0.3, -0.005);
+  stock.lineTo(0.3, 0.03);
+  stock.lineTo(-0.05, 0.045);
+  stock.lineTo(-0.36, 0.06);
+  stock.lineTo(-0.38, -0.11);
+  stock.lineTo(-0.36, -0.12);
+  const g = new THREE.ExtrudeGeometry(stock, { depth: 0.045, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1, curveSegments: 2 });
+  g.translate(0, 0, -0.0225);
+  g.deleteAttribute('uv');
+  b.add(g, M(0, 0, 0, 0, -Math.PI / 2, 0), SURF.woodDark);
+  // The barrel: a brass tube widening into a bell.
+  b.add(lathe([[0.016, 0], [0.018, 0.3], [0.022, 0.42], [0.034, 0.5], [0.05, 0.56], [0.046, 0.565], [0.03, 0.52], [0.012, 0.44], [0.01, 0]], 14), M(0, 0.045, 0.03, Math.PI / 2), SURF.brass);
+  b.add(new THREE.BoxGeometry(0.046, 0.15, 0.012), M(0, -0.03, -0.375, -0.12), SURF.brass);
+  b.add(new THREE.BoxGeometry(0.006, 0.028, 0.08), M(0.026, 0.03, 0.02), SURF.iron);
+  b.add(new THREE.TorusGeometry(0.025, 0.003, 5, 12, Math.PI), M(0, -0.02, 0.0, 0, Math.PI / 2, Math.PI), SURF.brass);
+  return b.build();
+}
+
 /** Ramrod: a thin steel rod along +Z with a small knob, 0.9 m. */
 function ramrodGeometry() {
   const b = new GeoBuilder();
@@ -143,31 +186,38 @@ const _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
  */
 export class GunProps {
   readonly muskets: THREE.InstancedMesh;
+  readonly blunders: THREE.InstancedMesh;
   readonly rods: THREE.InstancedMesh;
   private nm = 0;
+  private nb = 0;
   private nr = 0;
 
   constructor(scene: THREE.Scene, material: THREE.Material, capacity = 32) {
     this.muskets = new THREE.InstancedMesh(musketGeometry(), material, capacity);
+    this.blunders = new THREE.InstancedMesh(blunderbussGeometry(), material, 16);
     this.rods = new THREE.InstancedMesh(ramrodGeometry(), material, capacity);
-    for (const m of [this.muskets, this.rods]) {
+    for (const m of this.meshes) {
       m.castShadow = true;
       m.frustumCulled = false;
       m.count = 0;
       scene.add(m);
     }
     this.muskets.name = 'muskets';
+    this.blunders.name = 'blunderbusses';
     this.rods.name = 'ramrods';
   }
 
-  begin() { this.nm = 0; this.nr = 0; }
+  private get meshes() { return [this.muskets, this.blunders, this.rods]; }
+
+  begin() { this.nm = 0; this.nb = 0; this.nr = 0; }
 
   /**
-   * Places a musket for a character. `aim` is the aim direction for 'aim' (world, unit); `ram` 0..1 is how far
+   * Places a long gun for a character. `aim` is the aim direction for 'aim' (world, unit); `ram` 0..1 is how far
    * through the ramrod step (-1: no ramrod).
    */
-  add(c: Character, pose: MusketPose, aim: THREE.Vector3 | null, ram = -1) {
-    if (this.nm >= this.muskets.instanceMatrix.count) return;
+  add(c: Character, pose: MusketPose, aim: THREE.Vector3 | null, ram = -1, kind: 'musket' | 'blunderbuss' = 'musket') {
+    const mesh = kind === 'musket' ? this.muskets : this.blunders;
+    if ((kind === 'musket' ? this.nm : this.nb) >= mesh.instanceMatrix.count) return;
     const yaw = c.root.rotation.y;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     c.bones.hand_r.getWorldPosition(_h);
@@ -195,11 +245,11 @@ export class GunProps {
     _y.crossVectors(_z, _x).normalize();
     _x.crossVectors(_y, _z);
     _m.makeBasis(_x, _y, _z).setPosition(_p);
-    this.muskets.setMatrixAt(this.nm++, _m);
+    mesh.setMatrixAt(kind === 'musket' ? this.nm++ : this.nb++, _m);
     if (ram >= 0 && this.nr < this.rods.instanceMatrix.count) {
       // Three strokes down the barrel: the rod slides in and out of the muzzle.
       const stroke = 0.5 - 0.5 * Math.cos(ram * Math.PI * 6);
-      _p.addScaledVector(_z, 0.93 + 0.45 - stroke * 0.55 + 0.1);
+      _p.addScaledVector(_z, (kind === 'musket' ? 0.93 : 0.58) + 0.45 - stroke * 0.5 + 0.1);
       _p.addScaledVector(_y, 0.042);
       _m.makeBasis(_x, _y, _z).setPosition(_p);
       this.rods.setMatrixAt(this.nr++, _m);
@@ -208,18 +258,18 @@ export class GunProps {
 
   end() {
     this.muskets.count = this.nm;
+    this.blunders.count = this.nb;
     this.rods.count = this.nr;
-    this.muskets.instanceMatrix.needsUpdate = true;
-    this.rods.instanceMatrix.needsUpdate = true;
+    for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
-    for (const m of [this.muskets, this.rods]) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
+    for (const m of this.meshes) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
   }
 }
 
-/** The muzzle of a musket held in a pose (world), for the flash and the ball. */
-export function musketMuzzle(c: Character, aim: THREE.Vector3, out: THREE.Vector3) {
+/** The muzzle of a long gun aimed along `aim` (world), for the flash and the ball. */
+export function musketMuzzle(c: Character, aim: THREE.Vector3, out: THREE.Vector3, kind: 'musket' | 'blunderbuss' = 'musket') {
   c.bones.hand_r.getWorldPosition(out);
-  return out.addScaledVector(aim, 0.95).setY(out.y + 0.04);
+  return out.addScaledVector(aim, kind === 'musket' ? 0.95 : 0.6).setY(out.y + 0.045);
 }

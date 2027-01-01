@@ -83,10 +83,10 @@ export class Character {
   turnRate = 0;
   /** Counts shots fired; `onRecoil` runs on each (muzzle kick, coat jolt). */
   shotsFired = 0;
-  onRecoil: ((gun: 'pistol' | 'musket') => void) | null = null;
+  onRecoil: ((gun: 'pistol' | 'musket' | 'blunderbuss') => void) | null = null;
 
   /** A gun went off in this character's hands. */
-  recoil(gun: 'pistol' | 'musket') {
+  recoil(gun: 'pistol' | 'musket' | 'blunderbuss') {
     this.shotsFired++;
     this.onRecoil?.(gun);
   }

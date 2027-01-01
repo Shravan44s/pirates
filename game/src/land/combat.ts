@@ -111,7 +111,7 @@ export class BladeSweep {
   }
 }
 
-interface Bomb { mesh: THREE.Mesh; vel: THREE.Vector3; fuse: number; from: Fighter }
+interface Bomb { mesh: THREE.Mesh; vel: THREE.Vector3; fuse: number; from: Fighter; damage: number; radius: number }
 
 export class CombatWorld {
   readonly fighters: Fighter[] = [];
@@ -267,8 +267,8 @@ export class CombatWorld {
     }
   }
 
-  /** Throws a lit powder bomb; it explodes when the fuse burns down. */
-  throwBomb(from: Fighter, origin: THREE.Vector3, vel: THREE.Vector3, fuse = 1.8) {
+  /** Throws a lit grenade; it explodes when the fuse burns down. */
+  throwBomb(from: Fighter, origin: THREE.Vector3, vel: THREE.Vector3, fuse = 1.8, damage = 85, radius = 4.2) {
     if (!this.bombGeo) {
       const b = new GeoBuilder();
       b.add(new THREE.SphereGeometry(0.07, 14, 10), new THREE.Matrix4(), SURF.black);
@@ -280,7 +280,7 @@ export class CombatWorld {
     mesh.castShadow = true;
     mesh.position.copy(origin);
     this.s.engine.scene.add(mesh);
-    this.bombs.push({ mesh, vel: vel.clone(), fuse, from });
+    this.bombs.push({ mesh, vel: vel.clone(), fuse, from, damage, radius });
   }
 
   /** Real (unscaled) seconds since the last frame, for the hit-stop timer; and bomb flight in game time. */
@@ -303,7 +303,7 @@ export class CombatWorld {
       b.fuse -= dt;
       if (Math.random() < dt * 20) this.s.vfx.emit('ember', b.mesh.position, { count: 1, scale: 0.3 });
       if (b.fuse <= 0) {
-        this.explode(b.mesh.position.clone(), 4.2, 85, b.from);
+        this.explode(b.mesh.position.clone(), b.radius, b.damage, b.from);
         b.mesh.removeFromParent();
         this.bombs.splice(i, 1);
       }
