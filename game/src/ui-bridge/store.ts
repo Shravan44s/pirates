@@ -5,7 +5,8 @@
  * Only this file defines the shape. Add optional fields; never rename existing ones.
  */
 import { createStore } from 'zustand/vanilla';
-import type { Action } from '../core/input';
+import type { Action, Input } from '../core/input';
+import type { AmmoId, ShipClass, UpgradeTrack } from '../story/data';
 
 export type Mode = 'loading' | 'title' | 'sea' | 'land' | 'boarding' | 'port' | 'cutscene' | 'dead';
 export type Menu = null | 'pause' | 'map' | 'shipyard' | 'operations' | 'settings' | 'inventory' | 'captain';
@@ -20,6 +21,31 @@ export interface MapMarker {
   /** Heading in radians (yaw), for ships. */
   heading?: number;
   label?: string;
+}
+
+/** An operation (mission) on the board at the hideout. */
+export interface Operation {
+  id: string;
+  title: string;
+  blurb: string;
+  /** Island id from ISLANDS. */
+  island: string;
+  danger: 1 | 2 | 3 | 4 | 5;
+  /** Shown as written, e.g. '2,400 gold + 2 jewels'. */
+  reward: string;
+  status: 'available' | 'active' | 'done' | 'locked';
+  /** Optional kind for the icon: 'hunt' | 'raid' | 'blockade' | 'siege' | 'boarding' | 'rescue' | 'bounty' | 'defend' | 'salvage'. */
+  kind?: string;
+}
+
+/** What the player owns, for the shipyard. */
+export interface Owned {
+  ships: ShipClass[];
+  /** The ship in use. */
+  ship: ShipClass;
+  /** Levels bought per track, 0..5. */
+  upgrades: Record<UpgradeTrack, number>;
+  ammo: AmmoId[];
 }
 
 export interface HudState {
@@ -54,6 +80,16 @@ export interface HudState {
   /** Letterbox bars for cutscenes. */
   cinematic: boolean;
   stats: { fps: number; backend: string; tier: string };
+  /** Shipyard: owned ships, upgrade levels and ammo. The UI hides purchase state until this is set. */
+  owned?: Owned;
+  /** Operations board at the hideout. */
+  operations?: Operation[];
+  /** Captain screen: name, rank and free-form stat lines ({ label: 'Ships sunk', value: '12' }). */
+  captain?: { name: string; rank: string; stats: { label: string; value: string }[] };
+  /** A save exists: the title shows Continue. */
+  hasSave?: boolean;
+  /** Dead screen text (cause of death) and seconds until respawn is allowed. */
+  death?: { cause: string; wait: number };
 }
 
 export const initialHud: HudState = {
@@ -111,7 +147,11 @@ export type Command =
   | { type: 'selectWeapon'; weapon: Weapon }
   | { type: 'fastTravel'; islandId: string }
   | { type: 'setting'; key: string; value: number | boolean | string }
-  | { type: 'quitToTitle' };
+  | { type: 'quitToTitle' }
+  | { type: 'newGame' }
+  | { type: 'respawn' }
+  | { type: 'buyAmmo'; ammo: Ammo }
+  | { type: 'selectShip'; id: string };
 
 type Listener = (c: Command) => void;
 const listeners = new Set<Listener>();
@@ -119,3 +159,9 @@ export const commands = {
   emit: (c: Command) => listeners.forEach((f) => f(c)),
   on: (f: Listener) => { listeners.add(f); return () => listeners.delete(f); },
 };
+
+/**
+ * Direct access to the engine's input for the on-screen touch controls (setVirtualMove / setVirtual / pressVirtual / addLook).
+ * The game sets `bridge.input = engine.input` at boot and back to null on dispose.
+ */
+export const bridge: { input: Input | null } = { input: null };

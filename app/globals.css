@@ -1,13 +1,359 @@
 @import 'tailwindcss';
 
+@custom-variant short (@media (max-height: 520px));
+
 @theme {
-  --color-ink: #0c0f14;
-  --color-parchment: #f1e4c6;
-  --color-gold: #e8b64c;
-  --color-blood: #b3261e;
+  --color-ink: #0a0d12;
+  --color-abyss: #060b0f;
+  --color-deep: #0b1c23;
   --color-sea: #0f4c5c;
-  --font-display: 'Georgia', 'Times New Roman', serif;
+  --color-teal: #2a8a8f;
+  --color-foam: #bfe6e2;
+  --color-parchment: #f1e4c6;
+  --color-vellum: #d9c8a2;
+  --color-sepia: #7a6647;
+  --color-gold: #e8b64c;
+  --color-gold-bright: #f8dc8e;
+  --color-brass: #a8721f;
+  --color-blood: #c0392b;
+  --color-ember: #ff8a3d;
+  --color-jewel: #4fd1a5;
+  --color-diamond: #a8e6ff;
+  --font-display: var(--font-pirata), 'Georgia', serif;
+  --font-engraved: var(--font-cinzel), 'Georgia', serif;
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html, body { height: 100%; background: var(--color-ink); color: var(--color-parchment); }
-body { -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+:root {
+  /* Safe-area edges; GameShell swaps them when the game layer is turned a quarter on an upright phone. */
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .85 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.018 .03' numOctaves='4' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .32 0 0 0 0 .16 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+html,
+body {
+  background: var(--color-ink);
+  color: var(--color-parchment);
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+::selection {
+  background: rgb(232 182 76 / 0.35);
+  color: #fff;
+}
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 3px;
+}
+
+/* ---------- materials ---------- */
+
+/* Dark smoked glass with a brass hairline: the base of every HUD panel and menu. */
+.glass {
+  background:
+    linear-gradient(180deg, rgb(255 244 214 / 0.06), transparent 40%),
+    linear-gradient(180deg, rgb(13 22 28 / 0.72), rgb(6 10 14 / 0.8));
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  border: 1px solid rgb(232 182 76 / 0.2);
+  box-shadow:
+    inset 0 1px 0 rgb(255 240 200 / 0.08),
+    0 12px 40px -12px rgb(0 0 0 / 0.6);
+}
+.glass-soft {
+  background: linear-gradient(180deg, rgb(10 16 21 / 0.55), rgb(6 10 14 / 0.62));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgb(241 228 198 / 0.1);
+}
+/* Aged chart paper. */
+.parchment {
+  color: #2b1d0e;
+  background:
+    var(--paper),
+    radial-gradient(120% 90% at 50% 40%, #f6ead0 0%, #ead7ae 60%, #c9ab75 100%);
+  box-shadow:
+    inset 0 0 0 1px rgb(90 60 20 / 0.35),
+    inset 0 0 40px rgb(120 80 30 / 0.35),
+    0 18px 50px -18px rgb(0 0 0 / 0.7);
+}
+.grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--grain);
+  mix-blend-mode: overlay;
+  opacity: 0.7;
+}
+.text-gilt {
+  background: linear-gradient(180deg, #fff3c9 0%, #f3cf74 38%, #c98f2c 70%, #f1d38a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.engraved-label {
+  font-family: var(--font-engraved);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+/* A fine brass rule with a diamond in the middle. */
+.rule-diamond {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--color-gold);
+}
+.rule-diamond::before,
+.rule-diamond::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, rgb(232 182 76 / 0.7), transparent);
+}
+
+/* ---------- buttons ---------- */
+.btn-gold {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-family: var(--font-engraved);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #1c1205;
+  background: linear-gradient(180deg, #fbe3a0 0%, #eab954 45%, #b57d22 100%);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 -2px 0 rgb(90 55 10 / 0.45),
+    0 0 0 1px rgb(80 50 10 / 0.6),
+    0 10px 30px -8px rgb(232 182 76 / 0.55);
+  transition:
+    transform 0.35s var(--ease-glide),
+    box-shadow 0.35s var(--ease-glide),
+    filter 0.35s;
+}
+.btn-gold:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 -2px 0 rgb(90 55 10 / 0.45),
+    0 0 0 1px rgb(80 50 10 / 0.6),
+    0 16px 44px -8px rgb(232 182 76 / 0.75);
+}
+.btn-gold:active {
+  transform: translateY(0) scale(0.98);
+}
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-family: var(--font-engraved);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-parchment);
+  border-radius: 999px;
+  border: 1px solid rgb(241 228 198 / 0.28);
+  background: rgb(10 16 21 / 0.35);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    border-color 0.3s,
+    background 0.3s,
+    transform 0.35s var(--ease-glide);
+}
+.btn-ghost:hover {
+  border-color: rgb(232 182 76 / 0.7);
+  background: rgb(232 182 76 / 0.08);
+  transform: translateY(-1px);
+}
+
+/* ---------- site ---------- */
+@keyframes drift {
+  from {
+    transform: translate3d(-8%, 0, 0);
+  }
+  to {
+    transform: translate3d(8%, 0, 0);
+  }
+}
+@keyframes swell {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -0.6%, 0) rotate(-0.8deg);
+  }
+}
+@keyframes wave-x {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+@keyframes glint {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@keyframes float-up {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--dx, 20px), -60vh, 0);
+    opacity: 0;
+  }
+}
+@keyframes gull-fly {
+  from {
+    transform: translate3d(-10vw, 0, 0);
+  }
+  to {
+    transform: translate3d(110vw, -4vh, 0);
+  }
+}
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ---------- game layer ---------- */
+.game-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+/* An upright phone: the game lies on its side and fills the glass (see components/view/orientation.ts). */
+.game-root.turned {
+  inset: 0 auto auto 100%;
+  width: 100dvh;
+  height: 100dvw;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
+  --sa-t: env(safe-area-inset-right, 0px);
+  --sa-r: env(safe-area-inset-bottom, 0px);
+  --sa-b: env(safe-area-inset-left, 0px);
+  --sa-l: env(safe-area-inset-top, 0px);
+}
+.hud-edge {
+  padding: max(14px, var(--sa-t)) max(16px, var(--sa-r)) max(14px, var(--sa-b)) max(16px, var(--sa-l));
+}
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(232 182 76 / 0.35) transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: rgb(232 182 76 / 0.35);
+  border-radius: 6px;
+}
+/* Range inputs in settings. */
+input[type='range'].slider {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  --v: 50%;
+}
+input[type='range'].slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--color-gold) var(--v), rgb(241 228 198 / 0.18) var(--v));
+}
+input[type='range'].slider::-moz-range-track {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--color-gold) var(--v), rgb(241 228 198 / 0.18) var(--v));
+}
+input[type='range'].slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff5d0, #e8b64c 55%, #9a6a1f);
+  box-shadow:
+    0 0 0 3px rgb(10 14 18 / 0.9),
+    0 2px 8px rgb(0 0 0 / 0.6);
+}
+input[type='range'].slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff5d0, #e8b64c 55%, #9a6a1f);
+  box-shadow:
+    0 0 0 3px rgb(10 14 18 / 0.9),
+    0 2px 8px rgb(0 0 0 / 0.6);
+}
+
+/* Touch stick (components/touch/TouchControls.tsx): hidden until a thumb lands, gold while sprinting. */
+.touch-stick {
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.touch-stick.on {
+  opacity: 1;
+}
+.touch-stick.run .knob {
+  background: var(--color-gold);
+}
