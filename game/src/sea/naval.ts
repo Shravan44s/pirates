@@ -622,7 +622,7 @@ export class Naval implements Tickable {
         // Struck ships, or any enemy shot to pieces, can be boarded from close alongside at low speed.
         if (!s.surrendered && !(hostile(p, s) && s.hull < s.maxHull * 0.3)) continue;
         const d = s.position.distanceTo(p.position) - (s.design.B + p.design.B) * 0.5;
-        if (d < 45 && Math.abs(p.speed) < 10 && d < bestD) { best = s; bestD = d; }
+        if (d < 60 && Math.abs(p.speed) < 10 && d < bestD) { best = s; bestD = d; }
       }
     }
     if (best !== this.boardable) {
