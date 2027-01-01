@@ -156,6 +156,7 @@ export class ShipAI {
     const upwind = Math.atan2(-wd.x, -wd.y);
     // Stay out of the wind's eye, holding one tack until the wanted course is clear of it (no dithering).
     const clearOfIrons = (h: number) => {
+      if (s.allWeather) return h;
       const off = angleDiff(upwind, h);
       if (Math.abs(off) >= 1.0) { this.tack = 0; return h; }
       if (!this.tack) this.tack = Math.sign(off || 1);

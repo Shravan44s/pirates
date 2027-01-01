@@ -28,7 +28,8 @@ import { commands, hud, type MapMarker } from '../ui-bridge/store';
 import { hostile, ShipAI } from './ai';
 import { Battle, type BattleOptions } from './battle';
 import { Boarding, type BoardingInfo } from './boarding';
-import { Fort, FORT_RANGE } from './fort';
+import { Fort } from './fort';
+import { Lookout, type HazardKind } from './lookout';
 import { HitFeedback } from './feedback';
 import { Gunnery, MUZZLE_SPEED, type HitInfo, type ShotInfo } from './gunnery';
 import { LootField } from './loot';
@@ -44,7 +45,7 @@ export type { Fort } from './fort';
 
 /** What the player's guns can lock on to. */
 export type Foe = Ship | Fort;
-export type HazardKind = 'reef' | 'fort' | 'rival';
+export type { HazardKind } from './lookout';
 
 /** Automatic spawning of ships around the player (the open-sea fleet). */
 export interface FleetSettings {
@@ -87,6 +88,8 @@ export class Naval implements Tickable {
   readonly boarding: Boarding;
   readonly battles: Battle[] = [];
   readonly forts: Fort[] = [];
+  /** Hurdles: shoals under the bow, reefs, fort guns in range, rival captains (and the boss bar). */
+  readonly lookout: Lookout;
   /** 0..100: raises how far navy ships spot the player. */
   notoriety = 0;
   /** Ammo the player owns (the game sets this from the save). */
@@ -120,7 +123,8 @@ export class Naval implements Tickable {
    * A hurdle at sea: 'reef' (shoals ahead, or scraping), 'fort' (in range of its guns), 'rival' (a captain hunts you).
    * Left unset, the naval system shows it on hud.hazard for a few seconds itself.
    */
-  onHazard?: (kind: HazardKind, text: string) => void;
+  set onHazard(f: ((kind: HazardKind, text: string) => void) | undefined) { this.lookout.onHazard = f; }
+  get onHazard() { return this.lookout.onHazard; }
 
   private readonly ais = new Map<Ship, ShipAI>();
   private controls = true;
@@ -139,14 +143,9 @@ export class Naval implements Tickable {
   private hitId = 1;
   private allyCount = 0;
   private controlsBeforeBoard = true;
-  private lookoutT = 0;
-  private shoalT = 0;
-  private scrapeT = 0;
-  private hazardClear: ReturnType<typeof setTimeout> | null = null;
-  private readonly warned = new WeakSet<object>();
-  private bossHud = false;
 
   constructor(readonly ctx: NavalOptions) {
+    this.lookout = new Lookout(ctx);
     this.camera = new ShipCamera(ctx.engine, ctx.ocean);
     this.camera.others = this.ships;
     this.camera.onCinematic = (on) => hud.set({ cinematic: on });
@@ -218,6 +217,7 @@ export class Naval implements Tickable {
     s.name = name ?? ALLY_NAMES[(this.allyCount - 1) % ALLY_NAMES.length];
     // Allies must keep up with the (arcade) player, but never outrun her.
     s.speedMul *= 1.35;
+    s.allWeather = true;
     s.damageTakenMul = ALLY_TAKES;
     this.ships.push(s);
     const ai = new ShipAI(s, pos.clone(), this.ctx, this.gunnery);
@@ -467,7 +467,7 @@ export class Naval implements Tickable {
         this.ctx.audio.play('coins', { pos: l.pos });
       }
       this.checkBoarding(p);
-      this.lookout(dt, p);
+      this.lookout.tick(dt, p, this.ships, this.forts);
     }
     if (this.fleet.enabled) this.runFleet(dt);
   }
@@ -556,55 +556,6 @@ export class Naval implements Tickable {
         }
       }
     }
-  }
-
-  /** Hurdles: the lookout calls shoals under the bow, the ship scrapes a reef, fort guns and rival captains. */
-  private lookout(dt: number, p: Ship) {
-    this.shoalT -= dt;
-    this.scrapeT -= dt;
-    if (p.aground && Math.abs(p.speed) > 1 && this.scrapeT <= 0) {
-      this.scrapeT = 4;
-      this.hazard('reef', 'Aground on the reef! Hard over and get off her');
-    }
-    this.lookoutT -= dt;
-    if (this.lookoutT > 0) return;
-    this.lookoutT = 0.3;
-    const { islands } = this.ctx;
-    if (this.shoalT <= 0 && p.speed > 3 && !p.aground) {
-      // Sample a fan ahead of the bow out to 60 m.
-      let shoal = false;
-      for (let r = 15; r <= 60 && !shoal; r += 9) {
-        for (const off of [-0.25, 0, 0.25]) {
-          const a = p.heading + off;
-          if (islands.depthAt(p.position.x + Math.sin(a) * r, p.position.z + Math.cos(a) * r) < 4) { shoal = true; break; }
-        }
-      }
-      if (shoal) {
-        this.shoalT = 8;
-        this.ctx.audio.play('ship_bell', { pos: p.position, volume: 0.9 });
-        this.hazard('reef', 'Shoals ahead! Bear away!');
-      }
-    }
-    for (const f of this.forts) {
-      if (!f.alive || this.warned.has(f)) continue;
-      if (f.position.distanceTo(p.position) < FORT_RANGE + 60) { this.warned.add(f); this.hazard('fort', `${f.name}: her guns can reach you!`); }
-    }
-    let boss: Ship | null = null;
-    for (const s of this.ships) {
-      if (!s.boss || !s.alive || s.surrendered) continue;
-      const d = s.position.distanceTo(p.position);
-      if (d < 700) boss = s;
-      if (d < 600 && !this.warned.has(s)) { this.warned.add(s); this.hazard('rival', `${s.name} is hunting you!`); this.ctx.audio.play('drum_alert'); }
-    }
-    if (boss) { hud.set({ boss: { name: boss.name, hp: Math.round(boss.hull), maxHp: boss.maxHull } }); this.bossHud = true; }
-    else if (this.bossHud) { hud.set({ boss: null }); this.bossHud = false; }
-  }
-
-  private hazard(kind: HazardKind, text: string) {
-    if (this.onHazard) { this.onHazard(kind, text); return; }
-    hud.set({ hazard: { kind, text } });
-    if (this.hazardClear) clearTimeout(this.hazardClear);
-    this.hazardClear = setTimeout(() => { if (hud.get().hazard?.text === text) hud.set({ hazard: null }); }, 3500);
   }
 
   private startBoarding(p: Ship, s: Ship) {

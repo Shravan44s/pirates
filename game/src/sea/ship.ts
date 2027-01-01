@@ -78,6 +78,8 @@ export class Ship {
   turnMul = 1;
   /** Arcade handling (the player's own ship): always some drive, much quicker to respond, heels hard in turns. */
   arcade = false;
+  /** Never caught in irons (the player's allies: they must keep up whatever the wind). */
+  allWeather = false;
   /** Arcade throttle 0..1 (hold W / S); the sails follow it. */
   throttle = 0;
   /** A rival pirate in someone else's fight leaves the player alone until the player's side hits it. */
@@ -254,7 +256,7 @@ export class Ship {
     const offDeg = (Math.acos(cosOff) * 180) / Math.PI;
     // The player's ship sails arcade-style: always some drive (no stalling head to wind), faster and quicker to respond.
     const arcade = this.arcade;
-    const eff = arcade ? 0.8 + 0.2 * sailEfficiency(offDeg) : sailEfficiency(offDeg);
+    const eff = arcade ? 0.8 + 0.2 * sailEfficiency(offDeg) : this.allWeather ? 0.65 + 0.35 * sailEfficiency(offDeg) : sailEfficiency(offDeg);
     const intactShare = 1 - this.fallen.filter(Boolean).length / Math.max(1, d.masts.length) * 0.8;
     const power = (this.sailSet / 3) * (0.3 + 0.7 * this.sails) * intactShare;
     const windF = arcade ? 1.15 : Math.pow(clamp(ws / 9, 0.35, 1.6), 0.7);

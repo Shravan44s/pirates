@@ -66,7 +66,7 @@ export class Fort implements ShotTarget, Shooter {
     this.aimLength = this.radius * 0.8;
     this.aimHeight = this.height * 0.5;
     this.maxHull = this.hull = Math.round(70 * guns * (0.8 + 0.2 * level));
-    this.damageMul = 0.55 + level * 0.12;
+    this.damageMul = 0.4 + level * 0.1;
     stoneMat ??= new THREE.MeshStandardNodeMaterial({ color: 0xa8957a, roughness: 0.95 });
     ironMat ??= new THREE.MeshStandardNodeMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.7 });
     flagMat ??= new THREE.MeshStandardNodeMaterial({ color: 0xb8342a, roughness: 0.8, side: THREE.DoubleSide });
@@ -174,7 +174,7 @@ export class Fort implements ShotTarget, Shooter {
       if (g.reload > 0 || !target) continue;
       const bearing = Math.atan2(target.position.x - this.position.x, target.position.z - this.position.z);
       if (Math.abs(angleDiff(this.heading + g.yaw, bearing)) > 1.1) continue;
-      g.reload = 5.5 - this.level * 0.4 + this.rng.range(0, 1.5);
+      g.reload = 7.5 - this.level * 0.4 + this.rng.range(0, 2);
       this.shoot(g, target);
     }
   }
@@ -188,7 +188,7 @@ export class Fort implements ShotTarget, Shooter {
     const err = this.rng.gauss() * (0.02 - this.level * 0.003);
     const yaw = Math.atan2(_v.x - g.muzzle.x, _v.z - g.muzzle.z) + this.rng.gauss() * 0.02;
     _d.set(Math.sin(yaw) * Math.cos(elev + err), Math.sin(elev + err), Math.cos(yaw) * Math.cos(elev + err));
-    this.gunnery.fireFrom(this, g.muzzle, _d, t, clamp(0.05 + this.level * 0.03, 0, 0.25), 1.4);
+    this.gunnery.fireFrom(this, g.muzzle, _d, t, clamp(0.02 + this.level * 0.02, 0, 0.15), 1.4);
   }
 
   dispose() {
