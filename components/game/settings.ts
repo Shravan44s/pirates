@@ -3,11 +3,14 @@
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { bridge, commands } from '@game/ui-bridge/store';
+import type { ResolutionChoice } from '@game/core/resolution';
 
 export type QualityChoice = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
   quality: QualityChoice;
+  /** Output resolution. Auto: the screen's full sharpness up to 4K on desktops while the frame rate allows. */
+  resolution: ResolutionChoice;
   master: number;
   music: number;
   sfx: number;
@@ -25,7 +28,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  quality: 'auto', master: 0.8, music: 0.6, sfx: 0.9, mouseSens: 1, touchSens: 1, invertY: false, buttonSize: 1, showFps: false, autoHide: true, subtitles: true,
+  quality: 'auto', resolution: 'auto', master: 0.8, music: 0.6, sfx: 0.9, mouseSens: 1, touchSens: 1, invertY: false, buttonSize: 1, showFps: false, autoHide: true, subtitles: true,
 };
 
 const KEY = 'pirates.settings.v1';

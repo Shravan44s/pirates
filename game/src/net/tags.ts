@@ -7,6 +7,8 @@ import * as THREE from 'three/webgpu';
 import { keepGBuffer } from '../render/shared';
 
 const W = 256, H = 64;
+/** The canvas has this many pixels per layout unit: the tag is about 100 px tall on a 4K screen. */
+const DENSITY = 2;
 /** Screen height of the tag, as a fraction of the view height. */
 const SIZE = 0.05;
 
@@ -22,9 +24,10 @@ export class NameTag {
 
   constructor(scene: THREE.Scene) {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = W;
-    this.canvas.height = H;
+    this.canvas.width = W * DENSITY;
+    this.canvas.height = H * DENSITY;
     this.ctx = this.canvas.getContext('2d')!;
+    this.ctx.scale(DENSITY, DENSITY);
     this.tex = new THREE.CanvasTexture(this.canvas);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mat = new THREE.SpriteNodeMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
