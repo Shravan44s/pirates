@@ -131,7 +131,7 @@ export interface DirectorOptions {
 /** Every action, drained while a cutscene plays so no press leaks into gameplay afterwards. */
 const ACTIONS: Action[] = [
   'fire', 'aim', 'jump', 'sprint', 'dodge', 'crouch', 'interact', 'reload', 'throw', 'fireLeft', 'fireRight', 'sailUp',
-  'sailDown', 'spyglass', 'anchor', 'board', 'map', 'pause', 'inventory', 'camera', 'weapon1', 'weapon2', 'weapon3', 'ammoNext',
+  'sailDown', 'spyglass', 'anchor', 'board', 'map', 'pause', 'inventory', 'camera', 'weapon1', 'weapon2', 'weapon3', 'ammoNext', 'quests',
 ];
 const UP = new THREE.Vector3(0, 1, 0);
 const FADE_TIME = 0.8;

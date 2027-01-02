@@ -228,6 +228,8 @@ export class Player implements Fighter {
     this.prev.copy(this.pos);
     const c = this.char;
     if (this.state === 'dead') { this.moveBody(dt, 0, 0); return; }
+    // A cutscene holds the camera: stand still until it hands control back.
+    if (!this.camera.active) { this.moveBody(dt, 0, 0); return; }
 
     // Stamina comes back quickly; health comes back after a breather.
     this.staminaWait -= dt;

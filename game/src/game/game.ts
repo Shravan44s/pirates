@@ -32,7 +32,11 @@ export interface World {
   land: Land;
   /** Co-op rooms (absent in benches). */
   coop?: Coop;
+  /** Cutscenes (absent in benches). */
+  cinema?: Cinema;
 }
+
+import type { Cinema } from '../cinema/cinema';
 
 type Mode = 'title' | 'sea' | 'land' | 'port' | 'dead';
 const MARK = 'game:';
@@ -54,6 +58,7 @@ export class Game implements Tickable {
   private allies: Ship[] = [];
   private battles: { over: boolean; center: THREE.Vector3 }[] = [];
   private battleT = 40;
+  private introPlayed = false;
   private fortsAt = new Set<string>();
   private fleetSpawned = false;
   private guardsSpawned = false;
@@ -158,7 +163,7 @@ export class Game implements Tickable {
 
   fixed() {
     const { input } = this.w.engine;
-    if (this.mode === 'title' || this.busy || hud.get().menu) return;
+    if (this.mode === 'title' || this.busy || hud.get().menu || this.w.cinema?.playing) return;
     if (input.consume('pause')) { this.openMenu('pause'); return; }
     if (input.consume('map')) { this.openMenu('map'); return; }
     if (input.consume('quests')) { this.pushProgress(); this.openMenu('quests'); return; }
@@ -180,6 +185,7 @@ export class Game implements Tickable {
     this.tickWeather(dt);
     this.tickOperation();
     this.tickSeaWorld(dt);
+    this.tickArrival();
     for (const sh of this.w.naval.ships) {
       if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && this.earns(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
     }
@@ -201,6 +207,27 @@ export class Game implements Tickable {
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
     if (m === 'port') { audio.music('port'); audio.setAmbience({ sea: 0.6, wind: 0.3, ship: 0.3, jungle: 0, crowd: 0.9 }); }
+  }
+
+  /** The chest lid opens on camera, unless a fight is still going on around the captain. */
+  private chestShot(siteId: string) {
+    const c = this.w.cinema, me = this.w.land.player;
+    if (!c || c.playing || !me || this.mode !== 'land') return;
+    if (this.w.land.enemies.some((n) => n.alive && n.pos.distanceTo(me.pos) < 45)) return;
+    const site = this.w.islands.list.flatMap((i) => i.digSites).find((d) => d.id === siteId);
+    if (site) void c.chest(site.pos.clone(), me.pos.clone());
+  }
+
+  /** The first time this session the ship closes on an island the captain has never landed on: a sweeping reveal. */
+  private tickArrival() {
+    const c = this.w.cinema, me = this.w.naval.player;
+    if (!c || c.playing || this.mode !== 'sea' || !me || this.combatT > 0 || this.busy || hud.get().menu || this.w.coop?.active) return;
+    for (const isl of this.w.islands.list) {
+      if (this.p.visited.includes(isl.id)) continue;
+      if (Math.hypot(me.position.x - isl.center.x, me.position.z - isl.center.z) > isl.radius + 450) continue;
+      void c.arrival(isl, me);
+      return;
+    }
   }
 
   /**
@@ -267,7 +294,14 @@ export class Game implements Tickable {
     if (this.p.active) void this.resumeOperation();
     else void this.ensurePatrolRun();
     this.enterSea();
-    if (!this.p.done.length && !this.p.active) this.later(1.5, () => void this.startOperation('marooned'));
+    const cinema = this.w.cinema, fresh = !this.p.done.length && !this.p.active;
+    cinema?.markSeen(...this.p.visited);
+    if (fresh && cinema && !this.w.coop?.active && this.w.naval.player && !this.introPlayed) {
+      // A new captain: the opening cinematic (skip with Esc / Space / the skip button), then the first quest.
+      this.introPlayed = true;
+      this.later(0.4, () => void cinema.intro({ ship: this.w.naval.player!, hint: { text: 'Sail to the island and go ashore', actions: ['board'] } })
+        .then(() => { cinema.markSeen('gulls-rest'); void this.startOperation('marooned'); }));
+    } else if (fresh) this.later(1.5, () => void this.startOperation('marooned'));
   }
 
   private enterSea() {
@@ -574,7 +608,7 @@ export class Game implements Tickable {
         const s = bossName
           ? this.w.naval.spawnBoss(f.cls, pos, bossName, f.level, f.faction === 'navy' ? 'navy' : 'pirate')
           : this.w.naval.spawn(f.cls, f.faction, pos, a + Math.PI / 2, f.level);
-        if (bossName) bossDone = true;
+        if (bossName) { bossDone = true; const act = op.act ? ACTS[op.act - 1] : null; this.later(0.5, () => void this.w.cinema?.boss(s, bossName, act ? `Chapter ${op.act}: ${act.title}` : undefined)); }
         else if (f.name) s.name = f.name;
         this.opShips.add(s);
         coop?.markOpShip(s);
@@ -628,6 +662,7 @@ export class Game implements Tickable {
       const l = r.loot;
       const parts = [l.gold && `${l.gold} gold`, l.jewels && `${l.jewels} jewels`, l.diamonds && `${l.diamonds} diamonds`].filter(Boolean).join(', ');
       hud.toast(`${LOOT[l.kind].name}${l.qty > 1 ? ` ×${l.qty}` : ''}: ${parts}`, 'loot', 5000);
+      this.chestShot(siteId);
       this.w.audio.play('coins');
       this.p.stats.plunder += l.gold;
     } else hud.toast(r.reason === 'too-fast' ? 'The crew is still counting the last chest' : 'Someone got here first...', 'warn');
@@ -731,8 +766,14 @@ export class Game implements Tickable {
     const after = chapterOf(new Set(this.p.done));
     if (after > before || (op.id === 'drowned-crown')) {
       const act = ACTS[before - 1], nextAct = ACTS[after - 1];
-      this.later(6, () => this.celebrate({ kind: 'chapter', title: `Chapter ${before} complete: ${act.title}`, sub: `Unlocked: ${act.unlock}` }));
-      if (after > before) this.later(13, () => this.celebrate({ kind: 'chapter', title: `Chapter ${after}: ${nextAct.title}`, sub: nextAct.sub }));
+      this.later(6, () => {
+        const c = this.w.cinema, me = this.w.land.player;
+        const shot = c && !this.w.coop?.active && !this.w.cinema?.playing
+          ? c.victory({ ...(this.mode === 'land' && me ? { hero: me.pos.clone() } : { ship: this.w.naval.player ?? undefined }), title: `Chapter ${before} complete`, sub: act.title })
+          : Promise.resolve();
+        void shot.then(() => this.celebrate({ kind: 'chapter', title: `Chapter ${before} complete: ${act.title}`, sub: `Unlocked: ${act.unlock}` }));
+      });
+      if (after > before) this.later(19, () => this.celebrate({ kind: 'chapter', title: `Chapter ${after}: ${nextAct.title}`, sub: nextAct.sub }));
     }
     const next = available(new Set(this.p.done))[0];
     if (next) {

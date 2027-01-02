@@ -4,6 +4,7 @@ import { Audio } from './core/audio';
 import { Environment } from './render/environment';
 import { Ocean } from './render/ocean';
 import { Post } from './render/post';
+import { Cinema } from './cinema/cinema';
 import { Vfx } from './render/vfx';
 import { Islands } from './world/islands';
 import { Naval } from './sea/naval';
@@ -50,12 +51,28 @@ export async function boot(canvas: HTMLCanvasElement) {
   step(0.9, 'Reading the charts');
   const post = engine.add(new Post(engine));
   naval.post = post;
-  const game = new Game({ engine, env, post, audio, islands, naval, land, coop });
+  // Cutscenes borrow the camera from whichever system has it and hand it back to the same one.
+  let owner: 'sea' | 'land' | null = null;
+  const cinema = new Cinema({
+    engine, env, ocean, islands, naval, vfx, audio, land, post,
+    take: () => {
+      owner = naval.camera.enabled ? 'sea' : 'land';
+      naval.setControlsEnabled(false);
+      naval.camera.disable();
+      land.setCameraActive(false);
+    },
+    give: () => {
+      if (owner === 'sea') { naval.camera.enable(); naval.setControlsEnabled(true); }
+      else if (owner === 'land') land.setCameraActive(true);
+      owner = null;
+    },
+  });
+  const game = new Game({ engine, env, post, audio, islands, naval, land, coop, cinema });
   engine.add(game);
   await game.init();
   engine.start();
   // Test handle for automated play-throughs (development builds only).
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __game: { game, engine, naval, land, islands, env, hud, commands, coop } });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __game: { game, engine, naval, land, islands, env, hud, commands, coop, cinema } });
 
   return () => {
     game.dispose();
