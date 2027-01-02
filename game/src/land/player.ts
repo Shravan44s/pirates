@@ -24,9 +24,14 @@ import { BladeSweep, SWING, type CombatWorld, type Fighter, type Hit, type HitRe
 import { Loader, isLongGun, musketMuzzle, type GunKind, type GunProps } from './guns';
 import { weaponAt } from '../story/data';
 import { FRIENDLY_COLLIDERS } from './enemies';
+import { STILL, limitGroundMove } from './locomotion';
 
 const RADIUS = 0.32, HALF = 0.55, GRAVITY = 18, JUMP = 5.6;
 const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 2.6, SWIM = 2.4;
+/** Downward speed (m/s) that keeps him on walkable ground (the controller snaps the rest). */
+const STICK = 0.06;
+/** Ground steeper than the controller's slide angle (48 degrees, rise over run) is slid down, not stood on. */
+const SLIDE_SLOPE = Math.tan((48 * Math.PI) / 180);
 /** How far an attack press looks for someone to lock on to, and the distance a cut lands from. */
 const LOCK_RANGE = 6, REACH = 1.55;
 /** The combo: clip, speed, when the next press may chain (progress), damage, and what the blow does. */
@@ -341,17 +346,26 @@ export class Player implements Fighter {
     if (!this.swimming && depth > 1.25 && t.y - HALF - RADIUS < water - 1.0) this.swimming = true;
     else if (this.swimming && depth < 1.1) this.swimming = false;
     let dy: number;
+    const steep = !this.swimming && this.slope(t.x, t.z) > SLIDE_SLOPE;
     if (this.swimming) {
       const want = water - 1.2 + HALF + RADIUS;
       dy = (want - t.y) * Math.min(1, dt * 4);
       this.vel.y = 0;
     } else {
       this.vel.y -= GRAVITY * dt;
-      if (this.grounded && this.vel.y < 0) this.vel.y = -2;
+      // On walkable ground a light touch downwards is all the controller needs to snap to the ground. A harder push is
+      // what made him slide on a slope after letting go of the stick: Rapier turns the part the ground stops into a
+      // slide along the slope whenever the horizontal input points even a little downhill. Too steep to stand: slide.
+      if (this.grounded && this.vel.y < 0) this.vel.y = steep ? -2 : -STICK;
       dy = this.vel.y * dt;
     }
+    let want = Math.hypot(vx, vz);
+    if (want < STILL) { vx = 0; vz = 0; want = 0; }
     this.kcc.computeColliderMovement(this.collider, { x: vx * dt, y: dy, z: vz * dt }, undefined, undefined, (c) => !c.isSensor() && !FRIENDLY_COLLIDERS.has(c.handle));
     const mv = this.kcc.computedMovement();
+    // No further along the ground than asked and not at all when standing still: no slide, no creep from the contact
+    // nudges, no shove or step-up from someone brushing past.
+    if (!steep && !this.swimming) limitGroundMove(mv, want * dt, this.grounded && this.vel.y <= 0);
     const n = { x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z };
     // Islands without colliders: never sink below the height function.
     const g = this.ground(n.x, n.z) + HALF + RADIUS;
@@ -363,6 +377,12 @@ export class Player implements Fighter {
     if (wasAir && this.grounded && !this.swimming) this.engine.input.rumble(0.2, 60);
     this.body.setNextKinematicTranslation(n);
     this.pos.set(n.x, n.y - HALF - RADIUS, n.z);
+  }
+
+  /** Steepness of the ground under (x, z): rise over run. */
+  private slope(x: number, z: number) {
+    const e = 0.4, g = this.ground;
+    return Math.hypot(g(x + e, z) - g(x - e, z), g(x, z + e) - g(x, z - e)) / (2 * e);
   }
 
   // ---------------------------------------------------------------- weapons
