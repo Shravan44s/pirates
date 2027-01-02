@@ -299,7 +299,7 @@ export class Game implements Tickable {
     if (fresh && cinema && !this.w.coop?.active && this.w.naval.player && !this.introPlayed) {
       // A new captain: the opening cinematic (skip with Esc / Space / the skip button), then the first quest.
       this.introPlayed = true;
-      this.later(0.4, () => void cinema.intro({ ship: this.w.naval.player!, hint: { text: 'Sail to the island and go ashore', actions: ['board'] } })
+      this.later(0.4, () => void cinema.intro({ ship: this.w.naval.player! })
         .then(() => { cinema.markSeen('gulls-rest'); void this.startOperation('marooned'); }));
     } else if (fresh) this.later(1.5, () => void this.startOperation('marooned'));
   }
