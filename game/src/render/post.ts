@@ -7,11 +7,16 @@
  *
  *   const post = engine.add(new Post(engine));
  *   post.flash(color, 0.6); post.damage(0.5); post.fade(1); post.setFocus(12) / post.setFocus(null)
+ *   post.setCinematic(true); post.dissolve(1.2)   // cutscenes: hold the last frame and cross-dissolve it away
+ *
+ * Depth of field on and off are two pipelines built once, so pulling focus never recompiles a shader. During cutscenes
+ * (and while a dissolve runs) the frame is drawn into a render target and presented from there: a dissolve keeps the
+ * previous frame and fades it out over the new shot.
  */
 import * as THREE from 'three/webgpu';
 import {
   Fn, clamp, unpackRGBToNormal, int, packNormalToRGB, float, hash, length, luminance, max, mix, mrt, normalView, output, pass, pow,
-  renderOutput, rtt, sample, screenCoordinate, screenUV, smoothstep, uniform, vec2, vec3, vec4, velocity,
+  renderOutput, rtt, sample, screenCoordinate, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4, velocity, If,
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -37,12 +42,26 @@ type V3 = Node<'vec3'>;
 type V4 = Node<'vec4'>;
 
 export class Post implements Tickable {
-  readonly pipeline: THREE.RenderPipeline;
   private readonly host: PostHost;
   private quality: Quality;
   private focusOn = false;
-  private built: { plain: V4; focused: V4 | null } | null = null;
+  private built: { plain: THREE.RenderPipeline; focused: THREE.RenderPipeline | null } | null = null;
   private disposers: { dispose(): void }[] = [];
+
+  // cutscene frames and the cross-dissolve
+  private cinematic = false;
+  private readonly xfade = uniform(0);
+  private xfadeT = 0;
+  private xfadeDur = 0;
+  private frameRT: THREE.RenderTarget | null = null;
+  private heldRT: THREE.RenderTarget | null = null;
+  private readonly frameTex: ReturnType<typeof texture>;
+  private readonly heldTex: ReturnType<typeof texture>;
+  private readonly present: THREE.RenderPipeline;
+  /** The last frame went through frameRT (so it can be held). */
+  private fresh = false;
+  /** Frames left that also draw the variants not on screen, so their shaders exist before they are needed. */
+  private warmFrames = 0;
 
   // screen effects
   private readonly flashColor = uniform(new THREE.Color(1, 1, 1));
@@ -72,11 +91,24 @@ export class Post implements Tickable {
   constructor(host: PostHost) {
     this.host = host;
     this.quality = host.quality;
-    this.pipeline = new THREE.RenderPipeline(host.renderer);
-    this.pipeline.outputColorTransform = false;
+    // The presenting pass: the finished frame, with the held one mixed over it while a dissolve runs.
+    const blank = new THREE.Texture();
+    this.frameTex = texture(blank, screenUV);
+    this.heldTex = texture(blank, screenUV);
+    const frame = this.frameTex as unknown as V4, held = this.heldTex as unknown as V4, xfade = this.xfade;
+    this.present = new THREE.RenderPipeline(host.renderer);
+    this.present.outputColorTransform = false;
+    this.present.outputNode = Fn(() => {
+      const c = frame.rgb.toVar();
+      If(xfade.greaterThan(0.0005), () => { c.assign(mix(c, held.rgb, xfade)); });
+      return vec4(c, 1);
+    })() as unknown as V4;
     this.build();
-    host.renderFn = () => this.pipeline.render();
+    host.renderFn = () => this.draw();
   }
+
+  /** The pipeline on screen now (plain, or the depth of field one). */
+  get pipeline() { return this.focusOn && this.built?.focused ? this.built.focused : this.built!.plain; }
 
   get webgl() {
     return this.host.stats.backend === 'webgl2';
@@ -91,10 +123,7 @@ export class Post implements Tickable {
   /** Depth of field on a subject `distance` metres away (spyglass, cutscene), or null to turn it off. */
   setFocus(distance: number | null) {
     if (distance !== null) this.focusDist.value = distance;
-    const on = distance !== null && this.quality.post.dof;
-    if (on === this.focusOn) return;
-    this.focusOn = on;
-    this.selectOutput();
+    this.focusOn = distance !== null && this.quality.post.dof;
   }
 
   /** Brief full-screen flash (explosion, lightning, cannon at the camera). */
@@ -108,14 +137,97 @@ export class Post implements Tickable {
     this.damageAmt.value = Math.min(1, this.damageAmt.value + amount);
   }
 
-  /** Fade to black: 0 clear .. 1 black. Eases towards the value. */
-  fade(v: number) {
+  /** Fade to black: 0 clear .. 1 black. Eases towards the value, or jumps to it with `snap`. */
+  fade(v: number, snap = false) {
     this.fadeTarget = Math.min(1, Math.max(0, v));
+    if (snap) this.fadeAmt.value = this.fadeTarget;
+  }
+
+  /** Cutscene mode: frames go through a render target so that any of them can be held for a dissolve. */
+  setCinematic(on: boolean) {
+    this.cinematic = on;
+  }
+
+  /**
+   * Cross-dissolve: holds the frame on screen now and fades it out over `seconds` while the next frames draw under it.
+   * Needs the last frame to have gone through the cutscene target (setCinematic a frame earlier); returns false (and
+   * does nothing: a plain cut) when it did not.
+   */
+  dissolve(seconds: number) {
+    if (!this.fresh || !this.frameRT || !this.heldRT || seconds <= 0) return false;
+    // Swap the targets: the finished frame becomes the held one, the next frame draws into the other.
+    const f = this.frameRT;
+    this.frameRT = this.heldRT;
+    this.heldRT = f;
+    this.frameTex.value = this.frameRT.texture;
+    this.heldTex.value = this.heldRT.texture;
+    this.xfade.value = 1;
+    this.xfadeT = 0;
+    this.xfadeDur = seconds;
+    return true;
+  }
+
+  /** A dissolve is on screen. */
+  get dissolving() { return this.xfade.value > 0; }
+
+  /** Draws the frame: straight to the screen, or through the cutscene target and the presenting pass. */
+  private draw() {
+    const b = this.built;
+    if (!b) return;
+    const main = this.pipeline;
+    if (this.warmFrames > 0) { this.warmFrames--; this.warm(main); }
+    if (!this.cinematic && this.xfade.value <= 0) { main.render(); this.fresh = false; return; }
+    this.targets();
+    const r = this.host.renderer, prev = r.getRenderTarget();
+    r.setRenderTarget(this.frameRT);
+    main.render();
+    r.setRenderTarget(prev);
+    this.present.render();
+    this.fresh = true;
+  }
+
+  /**
+   * Compiles every variant that is not on screen: both pipelines into the cutscene target, the other one to the
+   * screen (drawn over by the real frame straight after) and the presenting pass. Runs on the first frames after a
+   * build, so a cutscene or a spyglass never waits for a shader.
+   */
+  private warm(main: THREE.RenderPipeline) {
+    const b = this.built!, r = this.host.renderer, prev = r.getRenderTarget();
+    this.targets();
+    r.setRenderTarget(this.heldRT);
+    b.plain.render();
+    b.focused?.render();
+    r.setRenderTarget(prev);
+    this.present.render();
+    if (b.focused && main !== b.focused) b.focused.render();
+    if (main !== b.plain) b.plain.render();
+  }
+
+  /** The two cutscene targets at the drawing-buffer size (8-bit: they hold finished, display-ready frames). */
+  private targets() {
+    const size = this.host.renderer.getDrawingBufferSize(_size);
+    const w = Math.max(1, size.x), h = Math.max(1, size.y);
+    if (!this.frameRT || !this.heldRT) {
+      const opts = { type: THREE.UnsignedByteType, depthBuffer: false };
+      this.frameRT = new THREE.RenderTarget(w, h, opts);
+      this.heldRT = new THREE.RenderTarget(w, h, opts);
+      this.frameTex.value = this.frameRT.texture;
+      this.heldTex.value = this.heldRT.texture;
+      return;
+    }
+    if (this.frameRT.width !== w || this.frameRT.height !== h) {
+      this.frameRT.setSize(w, h);
+      this.heldRT.setSize(w, h);
+      // A held frame of the old size is meaningless: end any dissolve.
+      this.xfade.value = 0;
+      this.xfadeDur = 0;
+    }
   }
 
   private build() {
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
+    if (this.built) { this.built.plain.dispose(); this.built.focused?.dispose(); }
     const { scene, camera } = this.host;
     const q = this.quality.post;
     const gl = this.webgl;
@@ -183,16 +295,21 @@ export class Post implements Tickable {
       this.disposers.push(maskTex, rays);
       hdr = hdr.add(rays.sample(screenUV).rgb.mul(this.shafts));
     }
-    const plain = this.finish(hdr);
-    let focused: V4 | null = null;
+    const pipe = (out: V4) => {
+      const p = new THREE.RenderPipeline(this.host.renderer, out);
+      p.outputColorTransform = false;
+      return p;
+    };
+    const plain = pipe(this.finish(hdr));
+    let focused: THREE.RenderPipeline | null = null;
     if (q.dof) {
       const d = dof(vec4(hdr, 1), scenePass.getViewZNode(), this.focusDist, this.focalLength, this.bokeh);
       this.disposers.push(d);
-      focused = this.finish((d as unknown as V4).rgb);
+      focused = pipe(this.finish((d as unknown as V4).rgb));
     }
     this.built = { plain, focused };
     if (!q.dof) this.focusOn = false;
-    this.selectOutput();
+    this.warmFrames = 1;
   }
 
   /** Underwater, grade, tone map, AA and the screen overlays. */
@@ -233,15 +350,16 @@ export class Post implements Tickable {
     })() as unknown as V4;
   }
 
-  private selectOutput() {
-    if (!this.built) return;
-    this.pipeline.outputNode = this.focusOn && this.built.focused ? this.built.focused : this.built.plain;
-    this.pipeline.needsUpdate = true;
-  }
-
   update(dt: number) {
     if (this.host.quality !== this.quality) this.setQuality();
     const k = 1 - Math.exp(-dt * 6);
+    // The dissolve advances by at most a thirtieth of a second a frame: a hitch holds the blend instead of skipping it.
+    if (this.xfadeDur > 0) {
+      this.xfadeT += Math.min(dt, 1 / 30);
+      const u = Math.min(1, this.xfadeT / this.xfadeDur);
+      this.xfade.value = u >= 1 ? 0 : 1 - u * u * (3 - 2 * u);
+      if (u >= 1) this.xfadeDur = 0;
+    }
     this.flashAmt.value *= 1 - Math.min(1, dt * 7);
     this.damageAmt.value = Math.max(0, this.damageAmt.value - dt * 0.9);
     this.fadeAmt.value = damp(this.fadeAmt.value, this.fadeTarget, 4, dt);
@@ -276,9 +394,14 @@ export class Post implements Tickable {
 
   dispose() {
     for (const d of this.disposers) d.dispose();
-    this.pipeline.dispose();
+    this.built?.plain.dispose();
+    this.built?.focused?.dispose();
+    this.present.dispose();
+    this.frameRT?.dispose();
+    this.heldRT?.dispose();
   }
 }
 
 const _v = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _size = new THREE.Vector2();

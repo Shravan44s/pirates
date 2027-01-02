@@ -9,6 +9,11 @@
  *
  * Shot positions are keyframes in a frame of reference: world space, or a moving frame (a ship: origin + heading).
  * Local axes follow the game's yaw convention: +z ahead, +x to port (left), +y up.
+ *
+ * Smoothness: shots and camera moves advance by at most 1/30 s a frame, so a hitch holds a frame instead of jumping.
+ * Between shots: a cut, a camera glide (`blend`), a cross-dissolve (`dissolve`: the outgoing frame is held and fades
+ * out over the new shot) or a flash cut (`flash` at 0). A sequence that opens with `fadeIn` goes black at once and
+ * stays black while its setup stages and warms up the scene.
  */
 import * as THREE from 'three/webgpu';
 import type { Engine } from '../core/engine';
@@ -40,6 +45,16 @@ export interface Line {
   line: string;
   /** Seconds on screen (default: until the next line, or 4). */
   dur?: number;
+  /** When the line comes up (the speaker's jaw starts moving, a sound plays...). */
+  onShow?: () => void;
+}
+
+/** A title card. Title and sub may be functions, read when the card comes up (a reward known only by then). */
+export interface Caption {
+  title: string | (() => string);
+  sub?: string | (() => string | undefined);
+  at?: number;
+  until?: number;
 }
 
 export interface Shot {
@@ -68,10 +83,12 @@ export interface Shot {
   /** Dutch angle (rad) keys. */
   roll?: number | number[];
   /** Big title card. */
-  caption?: { title: string; sub?: string; at?: number; until?: number };
+  caption?: Caption;
   lines?: Line[];
   /** Fade up from black over the start of the shot. */
   fadeIn?: boolean;
+  /** Cross-dissolve from the previous frame over this many seconds (needs the post pipeline). */
+  dissolve?: number;
   /** Fade to black over this many seconds at the end. */
   fadeOut?: number;
   /** Full-screen flashes (lightning, a golden glint). */
@@ -100,6 +117,8 @@ export interface Sequence {
   teardown?: (skipped: boolean) => void;
   /** Seconds to glide back into the gameplay camera after the last shot (default 1.2; 0 cuts). */
   blendOut?: number;
+  /** Cross-dissolve into the gameplay camera instead of gliding (seconds): for scenes that changed the sky. */
+  dissolveOut?: number;
   /** Keep the camera when done (benches, stills). */
   keepCamera?: boolean;
 }
@@ -107,8 +126,12 @@ export interface Sequence {
 /** The post-processing calls the director uses (render/post.ts). */
 export interface DirectorPost {
   setFocus(distance: number | null): void;
-  fade(v: number): void;
+  fade(v: number, snap?: boolean): void;
   flash(color: THREE.Color | number, amount: number): void;
+  /** Frames go through a target that can be held (for dissolves) while a cutscene plays. */
+  setCinematic?(on: boolean): void;
+  /** Holds the frame on screen and fades it out over `seconds`; false when it could not (then it is a cut). */
+  dissolve?(seconds: number): boolean;
 }
 
 export interface DirectorOptions {
@@ -135,6 +158,8 @@ const ACTIONS: Action[] = [
 ];
 const UP = new THREE.Vector3(0, 1, 0);
 const FADE_TIME = 0.8;
+/** The longest step a shot advances in one frame: a hitch holds the picture rather than jumping the camera. */
+const MAX_STEP = 1 / 30;
 const _p = new THREE.Vector3(), _l = new THREE.Vector3(), _o = new THREE.Vector3(), _hp = new THREE.Vector3();
 const _he = new THREE.Euler(0, 0, 0, 'YXZ'), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 
@@ -165,6 +190,8 @@ interface Live {
   skipping: number;
   started: boolean;
   wait: number;
+  /** Frames drawn since play(): the first shot waits for one, so a dissolve from gameplay has a frame to hold. */
+  frames: number;
 }
 
 export class Director implements Tickable {
@@ -205,12 +232,14 @@ export class Director implements Tickable {
       const live: Live = {
         seq, resolve, index: -1, t: 0, shot: null, path: new Path([]), lookPath: null, lookCur: new THREE.Vector3(), lookRel: new THREE.Vector3(),
         fired: new Set(), fromPos: cam.position.clone(), fromQuat: cam.quaternion.clone(), fromFov: cam.fov,
-        skipping: -1, started: false, wait: first?.fadeIn ? FADE_TIME : 0,
+        skipping: -1, started: false, wait: 0, frames: 0,
       };
       this.live = live;
       this.clock = 0;
       this.o.take?.();
-      if (first?.fadeIn) this.o.post?.fade(1);
+      this.o.post?.setCinematic?.(true);
+      // Opening from black: black at once, and kept black through the setup (staging, loading, warming up).
+      if (first?.fadeIn) this.o.post?.fade(1, true);
       if (seq.letterbox !== false) hud.set({ cinematic: true });
       if (seq.hideHud !== false) {
         const m = hud.get().mode;
@@ -245,16 +274,20 @@ export class Director implements Tickable {
     if (skip) this.skip();
   }
 
-  update(dt: number) {
+  update(rawDt: number) {
     const l = this.live;
-    if (!l) { this.updateBlendOut(dt); return; }
+    if (!l) { this.updateBlendOut(rawDt); return; }
     if (l.skipping >= 0) {
-      l.skipping += dt;
+      l.skipping += rawDt;
       if (l.skipping >= FADE_TIME) this.finish(true, true);
       return;
     }
-    if (!l.started) return;
+    l.frames++;
+    if (!l.started || l.frames < 2) return;
+    const dt = Math.min(rawDt, MAX_STEP);
     if (l.wait > 0) { l.wait -= dt; if (l.wait > 0) return; }
+    // Something else (a dig, a menu) may have lowered the letterbox while the scene plays: keep it up.
+    if (l.seq.letterbox !== false && !hud.get().cinematic) hud.set({ cinematic: true });
     this.clock += dt;
     if (!l.shot) this.next(l);
     const s = l.shot;
@@ -287,6 +320,8 @@ export class Director implements Tickable {
     const look = keysOf(s.look);
     l.lookPath = look && look.length ? new Path(look) : null;
     this.seed = (this.seed * 7 + l.index * 13) % 997;
+    // Hold the outgoing frame before anything of the new shot (its sky, its actors) reaches the screen.
+    if (s.dissolve) this.o.post?.dissolve?.(s.dissolve);
     if (s.fadeIn) this.o.post?.fade(0);
     if (s.timeScale !== undefined) this.setTimeScale(s.timeScale);
     s.enter?.();
@@ -333,6 +368,7 @@ export class Director implements Tickable {
         l.fired.add(ln);
         this.subtitle = { speaker: ln.speaker, line: ln.line };
         hud.set({ subtitle: this.subtitle });
+        ln.onShow?.();
       }
     }
     const lines = s.lines ?? [];
@@ -347,7 +383,13 @@ export class Director implements Tickable {
     }
     if (s.caption) {
       const c = s.caption, on = l.t >= (c.at ?? 0) && l.t < (c.until ?? s.duration);
-      if (on && !this.caption) { this.caption = { title: c.title, sub: c.sub }; hud.set({ caption: this.caption }); }
+      if (on && !this.caption && !l.fired.has(c)) {
+        l.fired.add(c);
+        const title = typeof c.title === 'function' ? c.title() : c.title;
+        const sub = typeof c.sub === 'function' ? c.sub() : c.sub;
+        this.caption = { title, sub };
+        hud.set({ caption: this.caption });
+      }
       if (!on && this.caption && hud.get().caption === this.caption) { hud.set({ caption: null }); this.caption = null; }
     }
     for (const f of s.flash ?? []) {
@@ -409,16 +451,19 @@ export class Director implements Tickable {
     hud.set(patch);
     this.o.post?.setFocus(null);
     const cam = this.o.engine.camera;
+    // Dissolve out: hold the last frame of the scene and fade it over the gameplay view (no glide, no sky jump).
+    const dissolved = !skipped && !faded && !l.seq.keepCamera && !!l.seq.dissolveOut && !!this.o.post?.dissolve?.(l.seq.dissolveOut);
     if (!l.seq.keepCamera) {
-      // Glide from here into whatever the gameplay camera does next (unless we cut through black).
+      // Glide from here into whatever the gameplay camera does next (unless we cut through black or dissolve).
       this.bPos.copy(cam.position);
       this.bQuat.copy(cam.quaternion);
       this.bFov = cam.fov;
-      this.blendOut = skipped || faded ? 0 : (l.seq.blendOut ?? 1.2);
+      this.blendOut = skipped || faded || dissolved ? 0 : (l.seq.blendOut ?? 1.2);
       this.blendT = 0;
       if (Math.abs(cam.fov - this.savedFov) > 0.01) { cam.fov = this.savedFov; cam.updateProjectionMatrix(); }
       this.o.give?.();
     }
+    this.o.post?.setCinematic?.(false);
     if (faded || skipped) this.o.post?.fade(0);
     l.resolve();
   }

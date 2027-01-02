@@ -115,6 +115,7 @@ export type VfxKind =
   | 'dirt' // digging
   | 'dust' // footstep puff, landing
   | 'coins' // golden glints bursting from a chest
+  | 'sparkle' // jewels twinkling over an open chest (gem-coloured glints that rise and wink out)
   | 'hit' // a body is struck (no gore: a dark puff and a flash)
   | 'ember'; // a few floating embers
 
