@@ -168,7 +168,8 @@ export function Reticle() {
     <AnimatePresence>
       {aiming && (
         <motion.div initial={{ opacity: 0, scale: 1.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.3 }} transition={SPRING} className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-          <svg width="44" height="44" viewBox="0 0 44 44">
+          {/* Sized with the HUD scale (--hud-z) so the sight reads the same on a laptop and a 4K screen. */}
+          <svg className="block" viewBox="0 0 44 44" style={{ width: 'calc(44px * var(--hud-z, 1))', height: 'calc(44px * var(--hud-z, 1))' }}>
             <circle cx="22" cy="22" r="14" fill="none" stroke="rgba(241,228,198,.85)" strokeWidth="1.5" strokeDasharray="6 5" />
             <circle cx="22" cy="22" r="1.8" fill="var(--color-gold)" />
           </svg>
@@ -230,7 +231,7 @@ export function HitMarker() {
           transition={{ duration: 0.9, times: [0, 0.1, 0.6, 1], ease: 'easeOut' }}
           className="pointer-events-none absolute left-1/2 top-[42%] -translate-x-1/2 text-center font-display leading-none [text-shadow:0_2px_14px_rgba(0,0,0,.9)]"
         >
-          <span className={h.kill ? 'text-[40px] text-gold-bright' : h.crit ? 'text-[34px] text-[#ff8a4c]' : 'text-[26px] text-parchment'}>
+          <span className={h.kill ? 'text-[length:calc(40px*var(--hud-z,1))] text-gold-bright' : h.crit ? 'text-[length:calc(34px*var(--hud-z,1))] text-[#ff8a4c]' : 'text-[length:calc(26px*var(--hud-z,1))] text-parchment'}>
             {h.kill ? 'SUNK!' : `${h.crit ? 'CRITICAL ' : ''}-${Math.round(h.damage)}`}
           </span>
         </motion.div>

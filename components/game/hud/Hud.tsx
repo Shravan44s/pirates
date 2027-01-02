@@ -104,8 +104,10 @@ export function Hud() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.5, ease: glide }}
-          className="hud-edge pointer-events-none absolute inset-0"
+          className="hud-edge pointer-events-none absolute inset-0 z-[25]"
         >
+          {/* z-[25]: above the touch controls (z-20), whose full-screen look zone would otherwise swallow every tap on the
+              HUD's buttons; below the title (z-30) and menus (z-40). */}
           {/* top left: chart, the quest you follow, tutorial hints */}
           <motion.div animate={fade} className="absolute left-(--hud-l) top-(--hud-t) flex flex-col items-start gap-4" style={z}>
             {/* The chart is drawn at true pixel size (zoomed out again here), so it stays sharp at any HUD scale. */}
@@ -150,7 +152,9 @@ export function Hud() {
           <div className={`absolute bottom-(--hud-b) flex flex-col items-center gap-3 ${touch ? 'left-[40%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'}`} style={z}>
             {!touch && <Prompt />}
             {!touch && <Subtitle />}
-            <motion.div animate={fade} className="pointer-events-auto">
+            {/* On touch the panels hold no buttons (the pads do that), so thumbs pass through them to the stick; the port card's
+                buttons still take taps. */}
+            <motion.div animate={fade} className={touch && mode !== 'port' ? '' : 'pointer-events-auto'}>
               <AnimatePresence mode="wait">
                 {showShip && (
                   <motion.div key="ship" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} transition={{ duration: 0.5, ease: glide }}>

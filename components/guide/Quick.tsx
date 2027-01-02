@@ -79,7 +79,7 @@ export function DeviceTabs({ device, onChange, className }: { device: Device; on
           role="tab"
           aria-selected={device === id}
           onClick={() => onChange(id)}
-          className={`engraved-label rounded px-3.5 py-2 text-[12px] transition-colors sm:px-4 ${device === id ? 'bg-parchment text-ink' : 'text-parchment/65 hover:text-parchment'}`}
+          className={`engraved-label rounded px-3.5 py-2 text-[12px] thumb:min-h-10 transition-colors sm:px-4 ${device === id ? 'bg-parchment text-ink' : 'text-parchment/65 hover:text-parchment'}`}
         >
           {label}
         </button>

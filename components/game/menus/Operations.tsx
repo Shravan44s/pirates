@@ -36,7 +36,7 @@ function Notice({ op, i }: { op: Operation; i: number }) {
         </div>
       </div>
       <h3 className="mt-3 font-display text-[28px] leading-[0.95] text-[#2b1d0e]">{op.title}</h3>
-      <p className="engraved-label mt-1 text-[10px] font-bold text-[#6b4a22]">{island?.name ?? op.island}</p>
+      <p className="engraved-label mt-1.5 text-[10px] font-bold text-[#6b4a22]">{island?.name ?? op.island}</p>
       <p className="mt-2 text-[13px] leading-snug text-[#3b2812]/85">{op.blurb}</p>
       <div className="mt-auto pt-4">
         <div className="flex items-center gap-2 border-t border-dashed border-[#6b4a22]/40 pt-3 text-[12.5px] font-bold text-[#5a3c10]">

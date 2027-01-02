@@ -77,7 +77,7 @@ export function CoopLobby({ onClose }: { onClose: () => void }) {
                 <BigChoice title="Join a crew" blurb="Got a code from a friend? Type it in." onClick={() => setTab('join')} />
               </div>
               <ErrorLine coop={coop} />
-              <p className="mt-5 text-center text-[13px] leading-relaxed text-parchment/50">Everyone keeps their own ship, upgrades and treasure. Fight the Armada together: every captain near a sinking prize gets their share.</p>
+              <p className="mt-5 text-balance text-center text-[13px] leading-relaxed text-parchment/50">Everyone keeps their own ship, upgrades and treasure. Fight the Armada together: every captain near a sinking prize gets their share.</p>
             </motion.div>
           )}
         </AnimatePresence>
@@ -106,7 +106,7 @@ function BigChoice({ title, blurb, onClick, gold }: { title: string; blurb: stri
   return (
     <button onClick={onClick} className={`group min-h-[120px] rounded-2xl border p-5 text-left transition active:scale-[.98] ${gold ? 'border-gold/60 bg-gradient-to-b from-gold/20 to-gold/5 hover:from-gold/30' : 'border-white/15 bg-white/5 hover:bg-white/10'}`}>
       <span className="block font-display text-[30px] leading-none text-gold-bright">{title}</span>
-      <span className="mt-2 block text-[14px] leading-snug text-parchment/70">{blurb}</span>
+      <span className="mt-2 block text-balance text-[14px] leading-snug text-parchment/70">{blurb}</span>
     </button>
   );
 }
