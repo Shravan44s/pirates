@@ -75,25 +75,39 @@ const TOAST_STYLE = {
   story: { ring: 'ring-foam/30', icon: 'book', color: 'text-foam' },
 } as const;
 
+/**
+ * The toast stack. Each toast sits in a wrapper whose height opens and closes, so the others slide up by plain layout when
+ * one leaves: a `layout` animation would be measured in screen pixels but applied inside the HUD's CSS zoom, and overshoot.
+ */
 export function Toasts({ align = 'end' }: { align?: 'end' | 'center' }) {
   const toasts = useHud((s) => s.toasts);
   return (
-    <div className={`flex flex-col gap-2 ${align === 'center' ? 'items-center' : 'items-end'}`}>
+    <div className={`flex flex-col ${align === 'center' ? 'items-center' : 'items-end'}`}>
       <AnimatePresence initial={false}>
         {toasts.map((t) => {
           const st = TOAST_STYLE[t.kind];
+          const loot = t.kind === 'loot';
           return (
             <motion.div
               key={t.id}
-              layout
-              initial={align === 'center' ? { opacity: 0, y: -16, scale: 0.9 } : { opacity: 0, x: 40, scale: 0.9 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 30, transition: { duration: 0.35 } }}
-              transition={SPRING}
-              className={`glass flex max-w-[300px] items-center gap-2.5 rounded-2xl px-3.5 py-2 ring-1 ${st.ring} ${t.kind === 'loot' ? 'bg-gradient-to-r from-gold/15 to-transparent' : ''}`}
+              initial={{ height: 0 }}
+              animate={{ height: 'auto', transition: { duration: 0.3, ease: glide } }}
+              exit={{ height: 0, transition: { duration: 0.3, ease: glide, delay: 0.2 } }}
+              className={`flex w-full ${align === 'center' ? 'justify-center' : 'justify-end'}`}
             >
-              <span className={st.color}><Icon name={st.icon} size={16} /></span>
-              <span className={`text-[13px] font-semibold leading-snug ${t.kind === 'loot' ? 'text-gold-bright' : 'text-parchment'}`}>{t.text}</span>
+              <motion.div
+                initial={align === 'center' ? { opacity: 0, y: -16, scale: 0.9 } : { opacity: 0, x: 40, scale: 0.9 }}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                exit={{ opacity: 0, x: align === 'center' ? 0 : 30, transition: { duration: 0.25 } }}
+                transition={SPRING}
+                className="pb-2"
+              >
+                <div className={`glass relative flex max-w-[300px] items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 py-2 ring-1 ${st.ring}`}>
+                  {loot && <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-gold/15 to-transparent" />}
+                  <span className={`relative shrink-0 ${st.color}`}><Icon name={st.icon} size={16} /></span>
+                  <span className={`relative text-[13px] font-semibold leading-snug ${loot ? 'text-gold-bright' : 'text-parchment'}`}>{t.text}</span>
+                </div>
+              </motion.div>
             </motion.div>
           );
         })}
@@ -114,7 +128,7 @@ export function Subtitle() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.45, ease: glide }}
-          className="max-w-[min(760px,80vw)] rounded-md bg-black/50 px-4 py-2 text-center text-[16px] leading-snug text-parchment backdrop-blur-sm"
+          className="max-w-[min(760px,80cqw)] text-balance rounded-md bg-black/50 px-4 py-2 text-center text-[16px] leading-snug text-parchment backdrop-blur-sm"
         >
           <span className="mr-2 font-engraved font-bold uppercase tracking-[0.1em] text-gold-bright">{sub.speaker}</span>
           {sub.line}
@@ -134,7 +148,7 @@ export function BossBar() {
           animate={{ opacity: 1, y: 0, scaleX: 1 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.8, ease: glide }}
-          className="w-[min(560px,56vw)] text-center"
+          className="w-[min(560px,56cqw)] text-center"
         >
           <p className="font-display text-[22px] leading-none text-parchment [text-shadow:0_2px_12px_rgba(0,0,0,.9)]">{b.name}</p>
           <div className="relative mt-1.5">
@@ -185,7 +199,7 @@ export function TargetBar() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: glide }} className="w-[min(340px,48vw)] text-center">
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: glide }} className="w-[min(340px,48cqw)] text-center">
           <p className="flex items-center justify-center gap-2 font-engraved text-[13px] font-semibold uppercase tracking-[0.14em] text-parchment [text-shadow:0_2px_10px_rgba(0,0,0,.9)]">
             <span className="truncate">{t.name}</span>
             <span className="text-parchment/55">{Math.round(t.dist)} m</span>

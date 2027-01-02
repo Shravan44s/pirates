@@ -5,9 +5,8 @@ import { AnimatePresence } from 'motion/react';
 import { hud } from '@game/ui-bridge/store';
 import { TouchControls } from '@/components/touch/TouchControls';
 import { IosGuide } from '@/components/view/IosGuide';
-import { coarse, full, view, wantsTurn } from '@/components/view/fullscreen';
+import { coarse, full, layerSize, view, wantsTurn } from '@/components/view/fullscreen';
 import { Hud } from './hud/Hud';
-import { CoopHud } from '@/components/lobby/CoopHud';
 import { MapMenu } from './menus/MapMenu';
 import { OperationsMenu } from './menus/Operations';
 import { CaptainMenu, PauseMenu, SettingsMenu } from './menus/Pause';
@@ -17,6 +16,7 @@ import { BoardMenu, QuestsMenu, TreasureMapMenu } from './menus/Quests';
 import { DevToolbar, MockBackdrop } from './DevToolbar';
 import { initSettings } from './settings';
 import { resume, useHud } from './useHud';
+import { hudZoom, uiZoom } from './scale';
 
 /**
  * The game page: the engine's canvas, and the whole interface over it (HUD, menus, touch controls, full screen).
@@ -39,9 +39,9 @@ export default function GameShell() {
       const turned = wantsTurn();
       view.turned = turned;
       el.classList.toggle('turned', turned);
-      const w = turned ? innerHeight : innerWidth, h = turned ? innerWidth : innerHeight;
-      const z = Math.max(0.8, Math.min(1.3, Math.min(w / 1366, h / 768) * 1.06));
-      el.style.setProperty('--hud-z', z.toFixed(3));
+      const [w, h] = layerSize();
+      el.style.setProperty('--hud-z', hudZoom(w, h).toFixed(3));
+      el.style.setProperty('--ui-z', uiZoom(w, h).toFixed(3));
     };
     fit();
     addEventListener('resize', fit);
@@ -120,12 +120,12 @@ export default function GameShell() {
       {mock ? <MockBackdrop /> : <canvas ref={canvas} className="absolute inset-0 block h-full w-full touch-none" />}
 
       {playing && <Hud />}
-      {playing && <CoopHud />}
       {playing && <TouchControls />}
 
       <AnimatePresence>
         {mode === 'loading' && <LoadingScreen key="loading" />}
-        {mode === 'title' && !menu && <TitleScreen key="title" onGuide={() => setGuide(true)} />}
+        {/* Hidden under the controls guide too: the guide is see-through glass and the title would show through it. */}
+        {mode === 'title' && !menu && !guide && <TitleScreen key="title" onGuide={() => setGuide(true)} />}
         {mode === 'dead' && <DeadScreen key="dead" />}
       </AnimatePresence>
 

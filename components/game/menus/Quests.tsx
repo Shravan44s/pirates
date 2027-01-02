@@ -39,10 +39,10 @@ function ChapterCard() {
   if (!c) return null;
   const act = ACTS.find((a) => a.n === c.n);
   return (
-    <div className="relative mb-5 overflow-hidden rounded-xl bg-gradient-to-r from-[#3a2410]/80 via-[#1a1410]/70 to-transparent p-5 ring-1 ring-gold/25 sm:p-6">
+    <div className="relative mb-5 overflow-hidden rounded-xl bg-gradient-to-r from-[#3a2410]/80 via-[#1a1410]/70 to-transparent p-5 ring-1 ring-gold/25 gsm:p-6">
       <span className="headline pointer-events-none absolute -right-2 -top-6 text-[140px] text-gold/10">{c.n}</span>
       <p className="engraved-label text-[12px] text-gold-bright">Chapter {c.n} of {ACTS.length}</p>
-      <h3 className="headline mt-1 text-[clamp(2rem,4vw,3rem)] text-parchment">{c.title}</h3>
+      <h3 className="headline mt-1 text-[clamp(2rem,4cqw,3rem)] text-parchment">{c.title}</h3>
       <p className="mt-1 text-[14px] text-parchment/70">{c.sub}</p>
       {act && (
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px] text-parchment/65">
@@ -64,7 +64,7 @@ function QuestRow({ q, tracked, i }: { q: Quest; tracked: boolean; i: number }) 
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, ease: glide, delay: i * 0.04 }}
-      className={`glass relative flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-5 ${tracked ? 'ring-1 ring-gold/70' : ''}`}
+      className={`glass relative flex flex-col gap-3 rounded-xl p-4 gsm:flex-row gsm:items-center gsm:gap-5 gsm:p-5 ${tracked ? 'ring-1 ring-gold/70' : ''}`}
     >
       {tracked && <span className="absolute inset-y-3 left-0 w-[3px] rounded-full bg-gold" />}
       <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg ring-1 ${q.kind === 'story' ? 'bg-gold/15 text-gold-bright ring-gold/40' : 'bg-white/[0.05] text-parchment/80 ring-white/10'}`}><Icon name={k.icon} size={24} /></span>
@@ -79,13 +79,13 @@ function QuestRow({ q, tracked, i }: { q: Quest; tracked: boolean; i: number }) 
         </div>
       </div>
       {q.state === 'active' && (
-        <div className="flex shrink-0 gap-2 sm:flex-col">
+        <div className="flex shrink-0 gap-2 gsm:flex-col">
           {tracked ? (
             <span className="engraved-label flex h-9 items-center justify-center gap-1.5 rounded px-4 text-[12px] text-gold-bright"><Icon name="compass" size={14} /> Tracking</span>
           ) : (
-            <button onClick={() => commands.emit({ type: 'trackQuest', id: q.id })} className="btn-gold h-9 px-5 text-[12px]">Track</button>
+            <button onClick={() => commands.emit({ type: 'trackQuest', id: q.id })} className="btn-gold h-9 px-5 text-[12px] thumb:min-h-11">Track</button>
           )}
-          {q.kind !== 'story' && <button onClick={() => commands.emit({ type: 'abandonQuest', id: q.id })} className="btn-ghost h-9 px-4 text-[11px] text-parchment/70">Abandon</button>}
+          {q.kind !== 'story' && <button onClick={() => commands.emit({ type: 'abandonQuest', id: q.id })} className="btn-ghost h-9 px-4 text-[11px] text-parchment/70 thumb:min-h-11">Abandon</button>}
         </div>
       )}
     </motion.article>
@@ -122,9 +122,9 @@ export function BoardMenu() {
   const board = useHud((s) => s.board) ?? [];
   const chapter = useHud((s) => s.chapter);
   return (
-    <MenuScreen title="Job board" kicker="Notices pinned in the tavern" onClose={resume} right={<button onClick={() => openMenu('quests')} className="btn-ghost h-10 px-4 text-[12px]"><Icon name="scroll" size={15} /> Quest log</button>}>
+    <MenuScreen title="Job board" kicker="Notices pinned in the tavern" onClose={resume} right={<button onClick={() => openMenu('quests')} className="btn-ghost h-10 px-4 text-[12px] thumb:min-h-11"><Icon name="scroll" size={15} /> Quest log</button>}>
       {!board.length && <p className="py-10 text-center text-parchment/60">{(chapter?.n ?? 1) === 1 ? 'No jobs yet: finish your first quest, Marooned, and the tavern will have work for you.' : 'The board is bare. Come back tomorrow.'}</p>}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 gsm:grid-cols-2 gxl:grid-cols-3">
         {board.map((q, i) => {
           const k = KIND[q.kind];
           const taken = q.state !== 'offered';
@@ -146,7 +146,7 @@ export function BoardMenu() {
                 <button
                   disabled={taken}
                   onClick={() => commands.emit({ type: 'acceptQuest', id: q.id })}
-                  className="mt-4 w-full rounded bg-[#2b1d0e] py-2.5 font-engraved text-[14px] font-bold uppercase tracking-[0.16em] text-gold-bright transition hover:bg-[#3e2a14] disabled:bg-transparent disabled:text-[#2b6b3a] disabled:ring-1 disabled:ring-[#2b6b3a]/60"
+                  className="mt-4 w-full rounded bg-[#2b1d0e] py-2.5 thumb:min-h-11 font-engraved text-[14px] font-bold uppercase tracking-[0.16em] text-gold-bright transition hover:bg-[#3e2a14] disabled:bg-transparent disabled:text-[#2b6b3a] disabled:ring-1 disabled:ring-[#2b6b3a]/60"
                 >
                   {taken ? 'Accepted' : 'Accept'}
                 </button>
@@ -170,15 +170,15 @@ export function TreasureMapMenu() {
     <Backdrop onClose={resume} tone="warm" closeKeys={TREASURE_KEYS}>
       <div className="hud-edge relative flex h-full flex-col items-center justify-center gap-3">
         {map ? (
-          <motion.div initial={{ opacity: 0, y: 40, rotate: -4, scale: 0.92 }} animate={{ opacity: 1, y: 0, rotate: -1, scale: 1 }} exit={{ opacity: 0, y: 30 }} transition={{ type: 'spring', stiffness: 120, damping: 18 }} className="w-full max-w-[min(1000px,calc((100dvh-110px)*1.39))] drop-shadow-[0_30px_60px_rgba(0,0,0,.75)]">
+          <motion.div initial={{ opacity: 0, y: 40, rotate: -4, scale: 0.92 }} animate={{ opacity: 1, y: 0, rotate: -1, scale: 1 }} exit={{ opacity: 0, y: 30 }} transition={{ type: 'spring', stiffness: 120, damping: 18 }} className="w-full max-w-[min(1000px,calc((100cqh-110px)*1.39))] drop-shadow-[0_30px_60px_rgba(0,0,0,.75)]">
             <TreasureParchment map={map} you={me ? { x: me.x, z: me.z, heading: me.heading } : undefined} className="h-auto w-full" />
           </motion.div>
         ) : (
           <p className="text-parchment/70">You are not carrying a treasure map.</p>
         )}
         <div className="flex items-center gap-3">
-          <button onClick={() => openMenu('map')} className="btn-ghost h-10 px-5 text-[12px]"><Icon name="map" size={15} /> Sea chart</button>
-          <button onClick={resume} className="btn-gold h-10 px-6 text-[12px]">Close</button>
+          <button onClick={() => openMenu('map')} className="btn-ghost h-10 px-5 text-[12px] thumb:min-h-11"><Icon name="map" size={15} /> Sea chart</button>
+          <button onClick={resume} className="btn-gold h-10 px-6 text-[12px] thumb:min-h-11">Close</button>
         </div>
       </div>
     </Backdrop>

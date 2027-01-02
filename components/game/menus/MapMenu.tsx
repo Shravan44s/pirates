@@ -174,23 +174,23 @@ export function MapMenu() {
           </svg>
 
           {/* chart furniture */}
-          <div className="pointer-events-none absolute left-5 top-4 sm:left-7 sm:top-6">
-            <p className="font-display text-[28px] leading-none text-[#2b1d0e] sm:text-[40px]">The Gilded Reach</p>
-            <p className="engraved-label mt-1 text-[9px] font-bold text-[#6b4a22] sm:text-[10px]">Tap the sea to set a course</p>
+          <div className="pointer-events-none absolute left-5 top-4 gsm:left-7 gsm:top-6">
+            <p className="font-display text-[28px] leading-none text-[#2b1d0e] gsm:text-[40px]">The Gilded Reach</p>
+            <p className="engraved-label mt-1 text-[9px] font-bold text-[#6b4a22] gsm:text-[10px]">Tap the sea to set a course</p>
           </div>
           {objective && (
-            <div className="pointer-events-none absolute bottom-4 left-5 max-w-[260px] rounded-xl bg-[#2b1d0e]/10 px-3 py-2 sm:left-7">
+            <div className="pointer-events-none absolute bottom-4 left-5 max-w-[260px] rounded-xl bg-[#2b1d0e]/10 px-3 py-2 gsm:left-7">
               <p className="engraved-label text-[9px] font-bold text-[#8a2b1d]">Objective</p>
               <p className="font-engraved text-[14px] font-bold leading-tight text-[#2b1d0e]">{objective.title}</p>
             </div>
           )}
-          <div className="absolute right-3 top-3 flex flex-col gap-2 sm:right-5 sm:top-5">
+          <div className="absolute right-3 top-3 flex flex-col gap-2 gsm:right-5 gsm:top-5">
             <button onClick={resume} aria-label="Close map" className="grid h-11 w-11 place-items-center rounded-full bg-[#2b1d0e] text-gold-bright shadow-lg transition active:scale-95"><Icon name="close" size={20} /></button>
             <button onClick={() => zoomAt(1.5)} aria-label="Zoom in" className="grid h-11 w-11 place-items-center rounded-full bg-[#2b1d0e]/85 font-bold text-parchment shadow-lg active:scale-95">+</button>
             <button onClick={() => zoomAt(1 / 1.5)} aria-label="Zoom out" className="grid h-11 w-11 place-items-center rounded-full bg-[#2b1d0e]/85 font-bold text-parchment shadow-lg active:scale-95">−</button>
           </div>
           {/* legend */}
-          <div className="pointer-events-none absolute bottom-4 right-4 hidden flex-col gap-1 rounded-xl bg-[#2b1d0e]/10 px-3 py-2 text-[11px] font-semibold text-[#3b2812] md:flex">
+          <div className="pointer-events-none absolute bottom-4 right-4 hidden flex-col gap-1 rounded-xl bg-[#2b1d0e]/10 px-3 py-2 text-[11px] font-semibold text-[#3b2812] gmd:flex">
             {([['player', 'You'], ['enemyShip', 'Armada'], ['merchant', 'Merchant'], ['port', 'Harbour'], ['objective', 'Objective']] as const).map(([kind, label]) => (
               <span key={kind} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full ring-1 ring-black/40" style={{ background: MARKER_STYLE[kind].color }} /> {label}</span>
             ))}
@@ -215,9 +215,9 @@ export function MapMenu() {
                 </div>
                 <p className="mt-1.5 text-[13px] leading-snug text-parchment/70">{pick.blurb}</p>
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => courseTo(pick)} className="btn-gold flex-1 py-2.5 text-[11px]">Set course</button>
+                  <button onClick={() => courseTo(pick)} className="btn-gold flex-1 py-2.5 text-[11px] thumb:min-h-11">Set course</button>
                   {pick.port && (
-                    <button onClick={() => { commands.emit({ type: 'fastTravel', islandId: pick.id }); setPick(null); }} className="btn-ghost flex-1 py-2.5 text-[11px]">Fast travel</button>
+                    <button onClick={() => { commands.emit({ type: 'fastTravel', islandId: pick.id }); setPick(null); }} className="btn-ghost flex-1 py-2.5 text-[11px] thumb:min-h-11">Fast travel</button>
                   )}
                 </div>
               </motion.div>

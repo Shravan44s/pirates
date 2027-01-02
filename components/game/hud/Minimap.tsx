@@ -163,15 +163,19 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
     return () => cancelAnimationFrame(raf);
   }, [size, range]);
 
+  // The brass rim is part of the box (not hung outside it), so the map lines up with the HUD edge like everything else.
+  // Rim and north pip follow the map's size, which the HUD sets from its scale.
+  const rim = Math.max(4, Math.round(size / 29));
+  const pip = Math.max(16, Math.round(size / 8));
   return (
-    <div className="relative" style={{ width: size, height: size }}>
-      <div className="absolute -inset-[5px] rounded-full bg-gradient-to-b from-[#f4d98f] via-[#a8721f] to-[#5a3c10] p-[1.5px] shadow-[0_10px_30px_-8px_rgba(0,0,0,.8)]">
-        <div className="h-full w-full rounded-full bg-[#0a1216]" />
+    <div className="relative rounded-full bg-gradient-to-b from-[#f4d98f] via-[#a8721f] to-[#5a3c10] p-[1.5px] shadow-[0_10px_30px_-8px_rgba(0,0,0,.8)]" style={{ width: size + rim * 2, height: size + rim * 2 }}>
+      <div className="h-full w-full rounded-full bg-[#0a1216]" />
+      <div className="absolute" style={{ inset: rim, width: size, height: size }}>
+        <canvas ref={ref} className="relative block rounded-full" style={{ width: size, height: size }} />
+        <span ref={north} className="absolute left-0 top-0 grid place-items-center rounded-full bg-blood font-engraved font-bold leading-none text-parchment ring-1 ring-black/60" style={{ width: pip, height: pip, fontSize: Math.round(pip * 0.56) }}>
+          N
+        </span>
       </div>
-      <canvas ref={ref} className="relative block rounded-full" style={{ width: size, height: size }} />
-      <span ref={north} className="absolute left-0 top-0 grid h-[18px] w-[18px] place-items-center rounded-full bg-blood font-engraved text-[10px] font-bold text-parchment ring-1 ring-black/60">
-        N
-      </span>
     </div>
   );
 }

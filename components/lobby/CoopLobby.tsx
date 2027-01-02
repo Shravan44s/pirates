@@ -47,12 +47,13 @@ export function CoopLobby({ onClose }: { onClose: () => void }) {
     >
       <motion.div
         initial={{ y: 24, scale: 0.98 }} animate={{ y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-        className="glass relative max-h-full w-[min(560px,100%)] overflow-y-auto rounded-3xl p-[clamp(18px,4vw,32px)] text-parchment"
+        className="glass relative max-h-full w-[min(560px,100%)] overflow-y-auto rounded-3xl p-[clamp(18px,4cqw,32px)] text-parchment"
+        style={{ zoom: 'var(--ui-z, 1)' }}
         role="dialog" aria-modal="true" aria-labelledby="coop-title"
       >
         <button onClick={inRoom ? leave : onClose} className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full text-2xl text-parchment/60 hover:bg-white/10 hover:text-parchment" aria-label={inRoom ? 'Leave the crew' : 'Close'}>×</button>
         <p className="engraved-label text-[11px] tracking-[0.35em] text-gold-bright/80">Co-op · 2 to 4 captains</p>
-        <h2 id="coop-title" className="mt-1 font-display text-[clamp(2.2rem,8vw,3.2rem)] leading-none text-gilt">Sail with friends</h2>
+        <h2 id="coop-title" className="mt-1 font-display text-[clamp(2.2rem,8cqw,3.2rem)] leading-none text-gilt">Sail with friends</h2>
 
         <AnimatePresence mode="wait">
           {inRoom && coop ? (
@@ -63,7 +64,7 @@ export function CoopLobby({ onClose }: { onClose: () => void }) {
               <p className="mb-3 mt-6 text-center text-[15px] text-parchment/75">Enter your friend’s room code</p>
               <CodeInput value={code} onChange={setCode} onDone={(c) => join(c)} autoFocus />
               <ErrorLine coop={coop} />
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row-reverse">
+              <div className="mt-7 flex flex-col gap-3 gsm:flex-row-reverse">
                 <button disabled={code.length !== 6} onClick={() => join()} className="btn-gold min-h-14 flex-1 text-[16px] disabled:opacity-40 disabled:grayscale">Join the crew</button>
                 <button onClick={() => setTab('choose')} className="btn-ghost min-h-14 flex-1 text-[15px]">Back</button>
               </div>
@@ -71,7 +72,7 @@ export function CoopLobby({ onClose }: { onClose: () => void }) {
           ) : (
             <motion.div key="choose" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="mt-6">
               <NameField name={name} onName={saveName} />
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <div className="mt-6 grid gap-3 gsm:grid-cols-2">
                 <BigChoice title="Start a crew" blurb="Get a code and share it with up to 3 friends." onClick={create} gold />
                 <BigChoice title="Join a crew" blurb="Got a code from a friend? Type it in." onClick={() => setTab('join')} />
               </div>
@@ -142,8 +143,8 @@ function Lobby({ coop, onLeave }: { coop: CoopHud; onLeave: () => void }) {
   return (
     <motion.div key="room" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-5">
       <div className="rounded-2xl border border-gold/30 bg-black/35 p-4 text-center">
-        <p className="engraved-label text-[11px] tracking-[0.3em] text-parchment/60">Room code</p>
-        <p className="num mt-1 select-all font-display text-[clamp(2.6rem,12vw,3.6rem)] leading-none tracking-[0.18em] text-gold-bright" aria-live="polite">{coop.code}</p>
+        <p className="engraved-label pl-[0.3em] text-[11px] tracking-[0.3em] text-parchment/60">Room code</p>
+        <p className="num mt-1 select-all font-display text-[clamp(2.6rem,12cqw,3.6rem)] leading-none tracking-[0.18em] text-gold-bright pl-[0.18em]" aria-live="polite">{coop.code}</p>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <button onClick={() => void copy('code')} className="btn-ghost min-h-11 px-5 text-[14px]">{copied === 'code' ? 'Copied!' : 'Copy code'}</button>
           <button onClick={() => void copy('link')} className="btn-ghost min-h-11 px-5 text-[14px]">{copied === 'link' ? 'Link copied!' : 'Share invite link'}</button>
@@ -158,7 +159,7 @@ function Lobby({ coop, onLeave }: { coop: CoopHud; onLeave: () => void }) {
         ))}
       </ul>
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
+      <div className="mt-6 flex flex-col gap-3 gsm:flex-row-reverse">
         {coop.host ? (
           <button onClick={() => commands.emit({ type: 'coopStart' })} disabled={!others.length} className="btn-gold min-h-14 flex-1 text-[16px] disabled:opacity-40 disabled:grayscale">
             {!others.length ? 'Waiting for your crew' : allReady ? 'Set sail together' : 'Set sail (not all ready)'}

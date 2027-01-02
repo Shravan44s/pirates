@@ -44,7 +44,7 @@ function Notice({ op, i }: { op: Operation; i: number }) {
         </div>
         <div className="mt-3">
           {op.status === 'available' && (
-            <button onClick={() => commands.emit({ type: 'startOperation', id: op.id })} className="w-full rounded-full bg-[#2b1d0e] py-2.5 font-engraved text-[12px] font-bold tracking-[0.16em] text-gold-bright transition hover:bg-[#3b2812] active:scale-[.98]">
+            <button onClick={() => commands.emit({ type: 'startOperation', id: op.id })} className="w-full rounded-full bg-[#2b1d0e] py-2.5 font-engraved text-[12px] font-bold tracking-[0.16em] text-gold-bright transition thumb:min-h-11 hover:bg-[#3b2812] active:scale-[.98]">
               SET SAIL
             </button>
           )}
@@ -66,7 +66,7 @@ export function OperationsMenu() {
   return (
     <MenuScreen title="Operations" kicker="The tavern board" onClose={resume}>
       {ops && ops.length ? (
-        <div className="grid gap-5 px-1 pt-2 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-5 px-1 pt-2 gsm:grid-cols-2 gxl:grid-cols-3">
           {ops.map((op, i) => <Notice key={op.id} op={op} i={i} />)}
         </div>
       ) : (

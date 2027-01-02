@@ -91,7 +91,7 @@ function ShipSilhouette({ id }: { id: ShipClass }) {
 function Ships({ wallet }: { wallet: Purse }) {
   const owned = useHud((s) => s.owned);
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-3 gsm:grid-cols-2 gxl:grid-cols-3">
       {(Object.keys(SHIPS) as ShipClass[]).map((id, i) => {
         const s = SHIPS[id];
         const has = owned ? owned.ships.includes(id) : s.price === 0;
@@ -114,7 +114,7 @@ function Ships({ wallet }: { wallet: Purse }) {
               <span className="text-[11px] text-parchment/50">{s.masts} {s.masts === 1 ? 'mast' : 'masts'} · {s.length} m</span>
             </div>
             <p className="mt-1 text-[12.5px] leading-snug text-parchment/65">{s.blurb}</p>
-            <div className="mt-3 flex flex-col gap-1.5">
+            <div className="mb-4 mt-3 flex flex-col gap-1.5">
               <StatBar label="Hull" value={s.hull} max={MAX.hull} text={`${s.hull}`} />
               <StatBar label="Speed" value={s.speed} max={MAX.speed} text={`${Math.round(s.speed * 1.944)}kn`} />
               <StatBar label="Turning" value={s.turn} max={1} text={`${Math.round(s.turn * 100)}`} />
@@ -122,16 +122,16 @@ function Ships({ wallet }: { wallet: Purse }) {
               <StatBar label="Crew" value={s.crew} max={MAX.crew} text={`${s.crew}`} />
               <StatBar label="Hold" value={s.cargo} max={MAX.cargo} text={`${s.cargo}`} />
             </div>
-            <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/[0.07] pt-3">
+            <div className="mt-auto flex min-h-[52px] items-center justify-between gap-3 border-t border-white/[0.07] pt-3 thumb:min-h-[57px]">
               {has ? (
                 <span className="flex items-center gap-1.5 text-[12px] font-bold text-jewel"><Icon name="check" size={15} /> Owned</span>
               ) : (
                 <Cost gold={s.price} wallet={wallet} />
               )}
               {using ? null : has ? (
-                <button onClick={() => commands.emit({ type: 'selectShip', id })} className="btn-ghost px-4 py-2 text-[10px]">Take the helm</button>
+                <button onClick={() => commands.emit({ type: 'selectShip', id })} className="btn-ghost px-4 py-2 text-[10px] thumb:min-h-11">Take the helm</button>
               ) : (
-                <button disabled={!afford} onClick={() => commands.emit({ type: 'buyShip', id })} className="btn-gold px-5 py-2 text-[11px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">Buy</button>
+                <button disabled={!afford} onClick={() => commands.emit({ type: 'buyShip', id })} className="btn-gold px-5 py-2 text-[11px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale thumb:min-h-11">Buy</button>
               )}
             </div>
           </motion.article>
@@ -144,7 +144,7 @@ function Ships({ wallet }: { wallet: Purse }) {
 function Upgrades({ wallet, tracks }: { wallet: Purse; tracks: UpgradeTrack[] }) {
   const levels = useHud((s) => s.owned?.upgrades);
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid gap-3 gmd:grid-cols-2">
       {tracks.map((t, i) => {
         const u = UPGRADES[t];
         const lv = levels?.[t] ?? 0;
@@ -171,7 +171,7 @@ function Upgrades({ wallet, tracks }: { wallet: Purse; tracks: UpgradeTrack[] })
                       <Cost gold={next.gold} jewels={next.jewels} diamonds={next.diamonds} wallet={wallet} size={12} />
                       <Afford wallet={wallet} cost={next} />
                     </div>
-                    <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold shrink-0 px-4 py-2 text-[10px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">
+                    <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold shrink-0 px-4 py-2 text-[10px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale thumb:min-h-11">
                       Level {lv + 1}
                     </button>
                   </>
@@ -192,7 +192,7 @@ function Weapons({ wallet }: { wallet: Purse }) {
   const levels = useHud((s) => s.owned?.upgrades);
   const max = { damage: weaponAt('grenade', 5).damage, range: weaponAt('musket', 5).range, reload: WEAPONS.musket.reload };
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-3 gmd:grid-cols-2 gxl:grid-cols-3">
       {WEAPON_ORDER.map((id, i) => {
         const w = WEAPONS[id], t = w.track, u = UPGRADES[t];
         const locked = UNLOCK_TRACKS.includes(t);
@@ -231,7 +231,7 @@ function Weapons({ wallet }: { wallet: Purse }) {
                 </div>
               ) : <p className="flex items-center gap-1.5 text-[12px] font-bold text-gold"><Icon name="star" size={14} /> Mastered</p>}
               {next && (
-                <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold mt-3 shrink-0 px-4 py-2 text-[11px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">
+                <button disabled={!afford} onClick={() => commands.emit({ type: 'buyUpgrade', id: t })} className="btn-gold shrink-0 px-4 py-2 text-[11px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale thumb:min-h-11">
                   {owned ? `Level ${lv + 1}` : 'Buy'}
                 </button>
               )}
@@ -248,7 +248,7 @@ function AmmoTab({ wallet }: { wallet: Purse }) {
   const loaded = useHud((s) => s.ship.ammo);
   const COLOR: Record<AmmoId, string> = { round: '#d9c8a2', chain: '#a8e6ff', grape: '#e8c14a', fire: '#ff8a3d' };
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-3 gsm:grid-cols-2 gxl:grid-cols-4">
       {(Object.keys(AMMO) as AmmoId[]).map((a, i) => {
         const x = AMMO[a];
         const has = owned ? owned.includes(a) : x.price === 0;
@@ -267,9 +267,9 @@ function AmmoTab({ wallet }: { wallet: Purse }) {
             <div className="mt-auto flex items-center justify-between gap-2 pt-4">
               {has ? <span className="flex items-center gap-1.5 text-[12px] font-bold text-jewel"><Icon name="check" size={14} /> Owned</span> : <Cost gold={x.price} wallet={wallet} />}
               {has ? (
-                on ? <span className="engraved-label text-[10px] font-bold text-gold">Loaded</span> : <button onClick={() => commands.emit({ type: 'selectAmmo', ammo: a })} className="btn-ghost px-4 py-2 text-[10px]">Load</button>
+                on ? <span className="engraved-label text-[10px] font-bold text-gold">Loaded</span> : <button onClick={() => commands.emit({ type: 'selectAmmo', ammo: a })} className="btn-ghost px-4 py-2 text-[10px] thumb:min-h-11">Load</button>
               ) : (
-                <button disabled={wallet.gold < x.price} onClick={() => commands.emit({ type: 'buyAmmo', ammo: a })} className="btn-gold px-4 py-2 text-[10px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale">Buy</button>
+                <button disabled={wallet.gold < x.price} onClick={() => commands.emit({ type: 'buyAmmo', ammo: a })} className="btn-gold px-4 py-2 text-[10px] disabled:pointer-events-none disabled:opacity-35 disabled:grayscale thumb:min-h-11">Buy</button>
               )}
             </div>
           </motion.article>

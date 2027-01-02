@@ -20,7 +20,7 @@ export function CodeInput({ value, onChange, onDone, autoFocus }: { value: strin
   };
 
   return (
-    <div className="flex justify-center gap-[clamp(4px,1.6vw,10px)]" role="group" aria-label="Room code">
+    <div className="flex justify-center gap-[clamp(4px,1.6cqw,10px)]" role="group" aria-label="Room code">
       {chars.map((c, i) => (
         <input
           key={i}
@@ -34,7 +34,7 @@ export function CodeInput({ value, onChange, onDone, autoFocus }: { value: strin
           spellCheck={false}
           maxLength={CODE_LENGTH}
           aria-label={`Character ${i + 1}`}
-          className="num h-[clamp(52px,13vw,68px)] w-[clamp(40px,11vw,56px)] rounded-xl border border-gold/35 bg-black/45 text-center font-display text-[clamp(1.8rem,7vw,2.5rem)] uppercase text-gold-bright caret-gold outline-none transition focus:border-gold focus:bg-black/60 focus:shadow-[0_0_0_3px_rgba(232,182,76,.25)]"
+          className="num h-[clamp(52px,13cqw,68px)] w-[clamp(40px,11cqw,56px)] rounded-xl border border-gold/35 bg-black/45 text-center font-display text-[clamp(1.8rem,7cqw,2.5rem)] uppercase text-gold-bright caret-gold outline-none transition focus:border-gold focus:bg-black/60 focus:shadow-[0_0_0_3px_rgba(232,182,76,.25)]"
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => {
             const typed = clean(e.currentTarget.value);

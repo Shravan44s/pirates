@@ -38,7 +38,7 @@ export function IosGuide() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="pointer-events-auto absolute inset-0 z-[70] flex items-end justify-center bg-black/55 p-4 backdrop-blur-sm sm:items-center"
+          className="pointer-events-auto absolute inset-0 z-[70] flex items-end justify-center bg-black/55 p-4 backdrop-blur-sm gsm:items-center"
           onClick={close}
         >
           <motion.div

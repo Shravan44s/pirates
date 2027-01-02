@@ -274,7 +274,7 @@ export function Controls({ initial = 'keyboard' }: { initial?: Device }) {
   return (
     <div>
       <div className="mb-5 flex justify-center"><DeviceTabs device={device} onChange={setDevice} /></div>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6 gmd:grid-cols-2">
         {CHAPTERS.map((c) => (
           <section key={c.id}>
             <h3 className="engraved-label mb-2 text-[13px] text-gold-bright">{c.title}</h3>

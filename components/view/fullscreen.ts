@@ -35,6 +35,9 @@ export const point = (e: { clientX: number; clientY: number }) =>
 /** Should the game layer lie on its side? An upright phone or small tablet. */
 export const wantsTurn = () => coarse() && innerHeight > innerWidth;
 
+/** The game layer's size in its own (unturned) CSS pixels. */
+export const layerSize = (): [number, number] => (wantsTurn() ? [innerHeight, innerWidth] : [innerWidth, innerHeight]);
+
 export const full = {
   get can() {
     return typeof document !== 'undefined' && !!(document.fullscreenEnabled || doc().webkitFullscreenEnabled);

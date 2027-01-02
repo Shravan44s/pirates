@@ -177,6 +177,8 @@ const LOOT = ['+400 gold: Gold bar', '+150 gold, +1 jewel: Jewelry', '+300 gold,
 
 export function startMock() {
   const q = new URLSearchParams(location.search);
+  // Screenshot scripts set extra states (co-op rooms, target bars, long quest lines) through this.
+  Object.assign(window, { __hud: hud });
   hud.set(sample());
   enter((q.get('mode') as Mode) || 'sea');
   if (q.get('menu')) hud.set({ menu: q.get('menu') as Menu });

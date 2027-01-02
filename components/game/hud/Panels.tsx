@@ -41,7 +41,7 @@ export function ShipPanel({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`hud-panel relative flex items-center gap-3 rounded-2xl ${compact ? 'px-3 py-2' : 'px-4 py-3'}`}>
       {!compact && <Broadside side="port" ready={s.left} device={device} />}
-      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30vw)] min-w-[170px]'}>
+      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30cqw)] min-w-[170px]'}>
         <div className="flex items-baseline justify-between gap-3">
           <span className="truncate font-engraved text-[12px] font-bold tracking-[0.12em] text-parchment/90">{s.name}</span>
           <span className="flex items-baseline gap-1">
@@ -133,7 +133,7 @@ export function PlayerPanel({ compact = false }: { compact?: boolean }) {
           </span>
         ) : null}
       </Ring>
-      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30vw)] min-w-[170px]'}>
+      <div className={compact ? 'w-[150px]' : 'w-[min(230px,30cqw)] min-w-[170px]'}>
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-blood"><Icon name="heart" size={13} /><Caption className="text-[9px] text-parchment/70">Health</Caption></span>
           <span className="num text-[11px] font-bold text-parchment/80">{Math.round(p.hp)}<span className="text-parchment/40">/{p.maxHp}</span></span>

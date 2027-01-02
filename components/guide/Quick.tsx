@@ -79,7 +79,7 @@ export function DeviceTabs({ device, onChange, className }: { device: Device; on
           role="tab"
           aria-selected={device === id}
           onClick={() => onChange(id)}
-          className={`engraved-label rounded px-3.5 py-1.5 text-[12px] transition-colors sm:px-4 ${device === id ? 'bg-parchment text-ink' : 'text-parchment/65 hover:text-parchment'}`}
+          className={`engraved-label rounded px-3.5 py-2 text-[12px] transition-colors sm:px-4 ${device === id ? 'bg-parchment text-ink' : 'text-parchment/65 hover:text-parchment'}`}
         >
           {label}
         </button>
@@ -100,7 +100,7 @@ export function QuickSteps({ device, dense = false }: { device: Device; dense?: 
           {!dense && <p className="mt-2 min-h-[3em] text-[14px] leading-snug text-parchment/70">{s.line}</p>}
           <ul className={dense ? 'mt-2 space-y-1.5' : 'mt-5 space-y-4'}>
             {s.binds.map((b) => (
-              <li key={b.what} className={`flex items-center justify-between gap-3 ${dense ? 'text-[12px]' : 'text-[13px]'} text-parchment/80`}>
+              <li key={b.what} className={`flex items-center justify-between ${dense ? 'gap-2 text-[12px]' : 'gap-3 text-[13px]'} text-parchment/80`}>
                 <span className="min-w-0 leading-tight">{b.what}</span>
                 <BindGlyphs bind={b} device={device} size={dense ? 24 : 44} />
               </li>

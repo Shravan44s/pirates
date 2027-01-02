@@ -61,10 +61,12 @@ export function Compass({ narrow = false }: { narrow?: boolean }) {
     );
   }
 
+  // The wind dial hangs off the right end, out of the flow, so the strip's needle is at the true centre of the screen and
+  // whatever stacks under the compass (warnings, the target, the hunt) centres on it too.
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="relative">
       <div
-        className={`glass-soft relative h-9 overflow-hidden rounded-full ${narrow ? 'w-[min(300px,30vw)]' : 'w-[min(460px,32vw)]'}`}
+        className={`glass-soft relative h-9 overflow-hidden rounded-full ${narrow ? 'w-[min(300px,30cqw)]' : 'w-[min(460px,32cqw)]'}`}
         style={{ maskImage: 'linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)', WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)' }}
       >
         <motion.div className="absolute inset-y-0 top-1.5" style={{ left: '50%', width: `${((720 + 360) / SPAN) * 100}%`, x }}>
@@ -88,13 +90,13 @@ export function Compass({ narrow = false }: { narrow?: boolean }) {
         </span>
         <span className="absolute bottom-0 left-1/2 h-1.5 w-px -translate-x-1/2 bg-gold/70" />
       </div>
-      {/* wind dial */}
-      <div className="glass-soft relative grid h-9 w-9 place-items-center rounded-full" title={`Wind ${Math.round(wind.speed * 1.944)} knots`}>
+      {/* wind dial: the arrow and the speed in one pill, on the strip's line */}
+      <div className="glass-soft absolute left-[calc(100%+10px)] top-0 flex h-9 items-center gap-1 rounded-full pl-1.5 pr-2.5" title={`Wind ${Math.round(wind.speed * 1.944)} knots`}>
         <motion.svg width="22" height="22" viewBox="0 0 22 22" animate={{ rotate: windRel }} transition={{ type: 'spring', stiffness: 90, damping: 18 }}>
           <path d="M11 2 L15 12 L11 10 L7 12 Z" fill="var(--color-foam)" />
           <path d="M11 10 V20" stroke="var(--color-foam)" strokeWidth="1.6" strokeLinecap="round" opacity=".7" />
         </motion.svg>
-        <span className="num absolute -bottom-3.5 text-[9px] font-bold text-foam/80">{Math.round(wind.speed * 1.944)}kn</span>
+        <span className="num whitespace-nowrap text-[11px] font-bold leading-none text-foam/85">{Math.round(wind.speed * 1.944)}<span className="ml-px text-[9px] text-foam/60">kn</span></span>
       </div>
     </div>
   );

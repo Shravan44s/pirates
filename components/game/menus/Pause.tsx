@@ -4,9 +4,9 @@ import { motion } from 'motion/react';
 import { commands } from '@game/ui-bridge/store';
 import { Icon } from '@/components/ui/Icon';
 import { DEFAULT_SETTINGS, resetSettings, setSetting, useSettings, type QualityChoice, type Settings } from '../settings';
-import { openMenu, resume, useHud, useHudShallow } from '../useHud';
+import { openMenu, resume, useHud, useHudShallow, useTouchUi } from '../useHud';
 import { Caption, glide } from '../hud/Bits';
-import { Backdrop, MenuList, MenuScreen } from './Frame';
+import { Backdrop, GlideGroup, MenuList, MenuScreen } from './Frame';
 
 const WEATHER: Record<string, string> = { clear: 'Clear skies', cloudy: 'Overcast', fog: 'Fog', rain: 'Rain', storm: 'Storm' };
 const clock = (t: number) => `${String(Math.floor(t) % 24).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`;
@@ -14,21 +14,22 @@ const clock = (t: number) => `${String(Math.floor(t) % 24).padStart(2, '0')}:${S
 const PAUSE_KEYS = ['KeyP'];
 
 export function PauseMenu({ onGuide }: { onGuide: () => void }) {
+  const touch = useTouchUi();
   const info = useHudShallow((s) => ({ objective: s.objective, time: s.timeOfDay, weather: s.weather, notoriety: s.notoriety, ship: s.ship.name, mode: s.mode }));
   return (
     <Backdrop onClose={resume} closeKeys={PAUSE_KEYS}>
-      <div className="hud-edge relative mx-auto flex h-full max-w-[1200px] items-center">
-        <div className="grid w-full items-center gap-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="hud-edge relative mx-auto flex h-full max-w-[1200px] items-center" style={{ zoom: 'var(--ui-z, 1)' }}>
+        <div className="grid w-full items-center gap-10 gmd:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <motion.p initial={{ opacity: 0, letterSpacing: '0.5em' }} animate={{ opacity: 1, letterSpacing: '0.3em' }} transition={{ duration: 1, ease: glide }} className="engraved-label pl-7 text-[11px] text-gold/80 short:hidden">
               The Drowned Crown
             </motion.p>
-            <motion.h2 initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: glide }} className="mb-3 pl-7 font-display text-[52px] leading-none text-gilt sm:mb-5 sm:text-[72px] short:mb-1 short:text-[40px] sm:short:mb-1 sm:short:text-[40px]">
+            <motion.h2 initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: glide }} className="mb-3 pl-7 font-display text-[52px] leading-none text-gilt gsm:mb-5 gsm:text-[72px] short:mb-1 short:text-[40px] gsm:short:mb-1 gsm:short:text-[40px]">
               Paused
             </motion.h2>
             <MenuList
               items={[
-                { id: 'resume', label: 'Resume', hint: 'Esc', onSelect: resume },
+                { id: 'resume', label: 'Resume', hint: touch ? undefined : 'Esc', onSelect: resume },
                 { id: 'map', label: 'Chart', onSelect: () => openMenu('map') },
                 { id: 'captain', label: 'Captain', onSelect: () => openMenu('captain') },
                 { id: 'settings', label: 'Settings', onSelect: () => openMenu('settings') },
@@ -41,7 +42,7 @@ export function PauseMenu({ onGuide }: { onGuide: () => void }) {
             initial={{ opacity: 0, x: 30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, ease: glide, delay: 0.15 }}
-            className="glass hidden rounded-[26px] p-6 md:block short:p-4"
+            className="glass hidden rounded-[26px] p-6 gmd:block short:p-4"
           >
             {info.objective ? (
               <>
@@ -88,10 +89,10 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 function Slider({ k, min, max, step, fmt }: { k: keyof Settings; min: number; max: number; step: number; fmt: (v: number) => string }) {
   const v = useSettings((s) => s[k] as number);
   return (
-    <div className="flex w-[min(260px,42vw)] items-center gap-3">
+    <div className="flex w-[min(260px,42cqw)] items-center gap-3">
       <input
         type="range"
-        className="slider"
+        className="slider thumb:h-11"
         min={min}
         max={max}
         step={step}
@@ -108,22 +109,23 @@ function Slider({ k, min, max, step, fmt }: { k: keyof Settings; min: number; ma
 function Toggle({ k }: { k: keyof Settings }) {
   const v = useSettings((s) => s[k] as boolean);
   return (
-    <button role="switch" aria-checked={v} aria-label={String(k)} onClick={() => setSetting(k, !v as never)} className={`relative h-7 w-12 rounded-full transition-colors duration-300 ${v ? 'bg-gold' : 'bg-white/15'}`}>
-      <motion.span layout transition={{ type: 'spring', stiffness: 500, damping: 32 }} className={`absolute top-1 h-5 w-5 rounded-full bg-parchment shadow ${v ? 'right-1' : 'left-1'}`} />
+    // The knob slides by x (a layout animation would overshoot inside the menus' zoom); the switch takes taps a little
+    // outside itself.
+    <button role="switch" aria-checked={v} aria-label={String(k)} onClick={() => setSetting(k, !v as never)} className={`hit-slop relative h-7 w-12 rounded-full transition-colors duration-300 [--slop:-8px] ${v ? 'bg-gold' : 'bg-white/15'}`}>
+      <motion.span initial={false} animate={{ x: v ? 20 : 0 }} transition={{ type: 'spring', stiffness: 500, damping: 32 }} className="absolute left-1 top-1 h-5 w-5 rounded-full bg-parchment shadow" />
     </button>
   );
 }
 
 function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="flex flex-wrap justify-end gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/5">
+    <GlideGroup on={value} className="flex flex-wrap justify-end gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/5">
       {options.map((o) => (
-        <button key={o.id} onClick={() => onChange(o.id)} className={`relative rounded-full px-3 py-1.5 text-[12px] font-bold transition-colors ${value === o.id ? 'text-ink' : 'text-parchment/65 hover:text-parchment'}`}>
-          {value === o.id && <motion.span layoutId="seg-quality" className="absolute inset-0 rounded-full bg-gradient-to-b from-gold-bright to-gold" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />}
+        <button key={o.id} data-on={value === o.id} onClick={() => onChange(o.id)} className={`relative min-h-8 rounded-full px-3 py-1.5 text-[12px] font-bold leading-none transition-colors duration-200 thumb:min-h-10 thumb:px-3.5 ${value === o.id ? 'text-ink' : 'text-parchment/65 hover:text-parchment'}`}>
           <span className="relative">{o.label}</span>
         </button>
       ))}
-    </div>
+    </GlideGroup>
   );
 }
 
@@ -149,7 +151,7 @@ export function SettingsMenu() {
       kicker="Options"
       onBack={back}
       wide={false}
-      right={<button onClick={resetSettings} className="btn-ghost px-4 py-2 text-[10px]">Reset</button>}
+      right={<button onClick={resetSettings} className="btn-ghost px-4 py-2 text-[10px] thumb:min-h-10">Reset</button>}
     >
       <div className="flex flex-col gap-4">
         <Section title="Graphics">
@@ -191,7 +193,7 @@ export function CaptainMenu() {
   const back = () => openMenu('pause');
   return (
     <MenuScreen title={c?.name ?? 'Captain'} kicker={c?.rank ?? 'Quartermaster'} onBack={back} wide={false}>
-      <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
+      <div className="grid gap-4 gsm:grid-cols-[220px_1fr]">
         <div className="parchment relative flex flex-col items-center rounded-[22px] p-5 text-center">
           <img src="/emblem.svg" alt="" className="h-28 w-28 drop-shadow-lg" />
           <p className="mt-3 font-display text-3xl text-[#2b1d0e]">{c?.name ?? 'Nameless'}</p>
@@ -202,7 +204,7 @@ export function CaptainMenu() {
           <p className="mt-1 text-[11px] text-[#6b4a22]">Notoriety</p>
         </div>
         <div className="glass rounded-[22px] p-5">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 gsm:grid-cols-3">
             <Stat label="Flagship" value={ship} />
             <Stat label="Gold" value={wallet.gold.toLocaleString('en-US')} />
             <Stat label="Jewels · Diamonds" value={`${wallet.jewels} · ${wallet.diamonds}`} />
