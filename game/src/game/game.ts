@@ -59,6 +59,9 @@ export class Game implements Tickable {
   private battles: { over: boolean; center: THREE.Vector3 }[] = [];
   private battleT = 40;
   private introPlayed = false;
+  /** The dig's phase last frame (the chest scene starts as it turns to 'opening') and the last chest's loot. */
+  private digPhase = 'none';
+  private lootText: string | null = null;
   private fortsAt = new Set<string>();
   private fleetSpawned = false;
   private guardsSpawned = false;
@@ -199,6 +202,7 @@ export class Game implements Tickable {
     } else this.sinkWatch = 0;
     this.tickCoasts();
     this.tickArrival();
+    this.tickChestShot();
     for (const sh of this.w.naval.ships) {
       if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && this.earns(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
     }
@@ -239,13 +243,45 @@ export class Game implements Tickable {
     hud.set({ coasts: { ...hud.get().coasts, [isl.id]: pts } });
   }
 
-  /** The chest lid opens on camera, unless a fight is still going on around the captain. */
-  private chestShot(siteId: string) {
-    const c = this.w.cinema, me = this.w.land.player;
-    if (!c || c.playing || !me || this.mode !== 'land') return;
-    if (this.w.land.enemies.some((n) => n.alive && n.pos.distanceTo(me.pos) < 45)) return;
-    const site = this.w.islands.list.flatMap((i) => i.digSites).find((d) => d.id === siteId);
-    if (site) void c.chest(site.pos.clone(), me.pos.clone());
+  /**
+   * The chest lid opens on camera (from the moment the captain takes hold of it), unless a fight is still going on
+   * around him or the crew is in co-op: the lid, the gold, his grin, the crew cheering and the reward card.
+   */
+  private tickChestShot() {
+    const land = this.w.land, phase = land.dig.phase, was = this.digPhase;
+    this.digPhase = phase;
+    if (phase !== 'opening' || was === 'opening') return;
+    const c = this.w.cinema, me = land.player, site = land.dig.site;
+    if (!c || c.playing || !me || !site || this.mode !== 'land' || this.w.coop?.active) return;
+    if (land.enemies.some((n) => n.alive && n.pos.distanceTo(me.pos) < 45)) return;
+    this.lootText = null;
+    void c.chest(site.pos.clone(), me.pos.clone(), {
+      hero: me.char,
+      crew: () => land.crew,
+      opened: () => { const a = me.char.action; return !a || a.clip !== 'chestOpen' || a.progress > 0.42; },
+      title: 'Treasure!',
+      sub: () => this.lootText ?? 'Buried gold of the Gilded Reach',
+      lock: (on) => { me.locked = on; },
+    });
+  }
+
+  /**
+   * The victory scene: at sea the ship sails on at golden hour with the captain and crew cheering on deck; ashore the
+   * captain and his crew cheer where they stand. Skipped in co-op, during a fight or while another scene plays.
+   */
+  private victoryScene(o: { title: string; sub: string; short?: boolean }) {
+    const c = this.w.cinema;
+    if (!c || c.playing || this.w.coop?.active || this.busy || hud.get().menu) return Promise.resolve();
+    if (this.mode === 'land') {
+      const land = this.w.land, me = land.player;
+      if (!me || !me.alive || land.enemies.some((n) => n.alive && n.pos.distanceTo(me.pos) < 45)) return Promise.resolve();
+      return c.victory({ ...o, hero: me.char.root, captain: me.char, crew: () => land.crew, lock: (on) => { me.locked = on; } });
+    }
+    const ship = this.w.naval.player;
+    if (this.mode !== 'sea' || !ship || !ship.alive || ship.sinking) return Promise.resolve();
+    const foe = this.w.naval.ships.some((s) => s.faction === 'navy' && s.alive && !s.sinking && !s.surrendered && s.position.distanceTo(ship.position) < 450);
+    if (foe) return Promise.resolve();
+    return c.victory({ ...o, ship });
   }
 
   /** The first time this session the ship closes on an island the captain has never landed on: a sweeping reveal. */
@@ -326,11 +362,14 @@ export class Game implements Tickable {
     this.enterSea();
     const cinema = this.w.cinema, fresh = !this.p.done.length && !this.p.active;
     cinema?.markSeen(...this.p.visited);
+    cinema?.prewarm();
     if (fresh && cinema && !this.w.coop?.active && this.w.naval.player && !this.introPlayed) {
-      // A new captain: the opening cinematic (skip with Esc / Space / the skip button), then the first quest.
+      // A new captain: the opening cinematic (skip with Esc / Space / the skip button), then the first quest. The intro
+      // itself reveals Gull's Rest, so the arrival shot must not fire for it; it starts at once (black until staged).
       this.introPlayed = true;
-      this.later(0.4, () => void cinema.intro({ ship: this.w.naval.player! })
-        .then(() => { cinema.markSeen('gulls-rest'); void this.startOperation('marooned'); }));
+      cinema.markSeen('gulls-rest');
+      void cinema.intro({ ship: this.w.naval.player })
+        .then(() => void this.startOperation('marooned'));
     } else if (fresh) this.later(1.5, () => void this.startOperation('marooned'));
   }
 
@@ -704,8 +743,8 @@ export class Game implements Tickable {
     if (r.ok && r.loot) {
       const l = r.loot;
       const parts = [l.gold && `${l.gold} gold`, l.jewels && `${l.jewels} jewels`, l.diamonds && `${l.diamonds} diamonds`].filter(Boolean).join(', ');
-      hud.toast(`${LOOT[l.kind].name}${l.qty > 1 ? ` ×${l.qty}` : ''}: ${parts}`, 'loot', 5000);
-      this.chestShot(siteId);
+      this.lootText = `${LOOT[l.kind].name}${l.qty > 1 ? ` ×${l.qty}` : ''}: ${parts}`;
+      hud.toast(this.lootText, 'loot', 5000);
       this.w.audio.play('coins');
       this.p.stats.plunder += l.gold;
     } else hud.toast(r.reason === 'too-fast' ? 'The crew is still counting the last chest' : 'Someone got here first...', 'warn');
@@ -809,15 +848,14 @@ export class Game implements Tickable {
     const after = chapterOf(new Set(this.p.done));
     if (after > before || (op.id === 'drowned-crown')) {
       const act = ACTS[before - 1], nextAct = ACTS[after - 1];
-      this.later(6, () => {
-        const c = this.w.cinema, me = this.w.land.player;
-        const shot = c && !this.w.coop?.active && !this.w.cinema?.playing
-          ? c.victory({ ...(this.mode === 'land' && me ? { hero: me.pos.clone() } : { ship: this.w.naval.player ?? undefined }), title: `Chapter ${before} complete`, sub: act.title })
-          : Promise.resolve();
+      this.later(2.5, () => {
+        const shot = this.victoryScene({ title: `Chapter ${before} complete`, sub: act.title });
         void shot.then(() => this.celebrate({ kind: 'chapter', title: `Chapter ${before} complete: ${act.title}`, sub: `Unlocked: ${act.unlock}` }));
       });
       if (after > before) this.later(19, () => this.celebrate({ kind: 'chapter', title: `Chapter ${after}: ${nextAct.title}`, sub: nextAct.sub }));
     }
+    // A story operation that does not end a chapter still gets its moment: one short shot with the reward card.
+    else if (op.act) this.later(1.2, () => void this.victoryScene({ short: true, title: op.title, sub: paid ? `Complete! ${paid.gold} gold` : 'Complete!' }));
     const next = available(new Set(this.p.done))[0];
     if (next) {
       this.p.tracked = next.id;
@@ -969,6 +1007,8 @@ export class Game implements Tickable {
 
   private tickWeather(dt: number) {
     const { env } = this.w;
+    // Cutscenes set their own sky (and put the player's back after).
+    if (this.w.cinema?.playing) return;
     const me = this.mode === 'land' ? this.w.land.player?.pos : this.w.naval.player?.position;
     // The eye of the storm is always stormy.
     const storm = ISLANDS.find((i) => i.id === 'storms-eye')!;
@@ -1025,13 +1065,15 @@ export class Game implements Tickable {
 
     // Music follows danger.
     const nearFoe = naval.ships.some((s) => s.faction === 'navy' && s.alive && !s.surrendered && naval.player && s.position.distanceTo(naval.player.position) < 450);
+    // A cutscene scores itself: the danger music waits until it ends.
+    const scene = !!this.w.cinema?.playing;
     if (this.mode === 'sea') {
       if (nearFoe) this.combatT = Math.max(this.combatT, 8);
-      audio.music(this.combatT > 0 ? 'battle' : 'sail');
+      if (!scene) audio.music(this.combatT > 0 ? 'battle' : 'sail');
       audio.setAmbience({ wind: clamp(env.windSpeed / 18, 0.2, 1), rain: env.storminess });
     } else if (this.mode === 'land') {
       const alerted = land.enemies.some((e) => e.alive && e.target !== null);
-      audio.music(alerted ? 'battle' : 'calm');
+      if (!scene) audio.music(alerted ? 'battle' : 'calm');
       audio.setAmbience({ rain: env.storminess });
     }
     if (this.mode === 'sea' || this.mode === 'land') this.pushObjective();

@@ -327,8 +327,8 @@ function seaVictory(w: CinemaWorld, s: Ship, o: VictoryOptions, caption: (at: nu
       duration: 3.2,
       frame: deckFrame(s),
       // On deck with the sun behind the lens: before the mast looking aft at the crew and the captain at the wheel,
-      // or over the captain's shoulder looking forward at the crew turned to cheer him.
-      cam: () => (deckAhead ? [V(1.5, d + 1.55, L * 0.2), V(1.15, d + 1.7, L * 0.12)] : [V(-1.25, d + 1.68, hz - 1.9), V(-1.05, d + 1.74, hz - 1.45)]),
+      // or from beside the wheel looking forward at the crew turned to cheer their captain.
+      cam: () => (deckAhead ? [V(1.5, d + 1.55, L * 0.2), V(1.15, d + 1.7, L * 0.12)] : [V(-1.55, d + 1.95, hz + 1.5), V(-1.3, d + 1.85, hz + 2.0)]),
       target: () => (deckAhead ? atHelm() : amidships()),
       lookDamp: 4,
       fov: [42, 38],
