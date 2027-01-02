@@ -84,7 +84,9 @@ export function chestShot(w: CinemaWorld, chest: THREE.Vector3, from?: THREE.Vec
   const c = chest.clone();
   const front = from ? from.clone().sub(c).setY(0).normalize() : V(0, 0, 1);
   if (front.lengthSq() < 0.5) front.set(0, 0, 1);
-  const side = V(-front.z, 0, front.x);
+  let side = V(-front.z, 0, front.x);
+  // Film from whichever side has a clear view: palms and rocks between the lens and the chest ruin the shot.
+  if (blockedViews(w, c, front, side) > blockedViews(w, c, front, side.clone().negate())) side = side.negate();
   /** A point by the chest: `f` metres towards the captain, `s` to his left, `up` above the chest's base. */
   const p = (f: number, s: number, up: number) => c.clone().addScaledVector(front, f).addScaledVector(side, s).setY(c.y + up);
   const gold = c.clone().setY(c.y + 0.34);
@@ -171,6 +173,25 @@ export function chestShot(w: CinemaWorld, chest: THREE.Vector3, from?: THREE.Vec
       },
     ],
   };
+}
+
+/** The chest shots' camera keys for one side: how many have a tree, rock or wall between them and the chest. */
+function blockedViews(w: CinemaWorld, c: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3) {
+  const keys: [number, number, number][] = [[0.25, 1.7, 0.42], [0.2, 0.78, 1.02], [-0.3, 1.05, 0.72], [-2.8, 2.3, 1.45], [-3.2, 1.7, 1.75]];
+  const from = c.clone().setY(c.y + 0.6), d = new THREE.Vector3();
+  // Only fixed bodies count (scenery); the captain and his crew are kinematic and expected in shot.
+  const scenery = (col: { parent(): { isFixed(): boolean } | null; isSensor(): boolean }) => !col.isSensor() && !!col.parent()?.isFixed();
+  let n = 0;
+  for (const [f, s, up] of keys) {
+    const to = c.clone().addScaledVector(front, f).addScaledVector(side, s).setY(c.y + up);
+    d.subVectors(to, from);
+    const len = d.length();
+    if (len < 0.01) continue;
+    d.divideScalar(len);
+    // The wide shot matters most (it holds longest and sees the most).
+    if (w.engine.physics.ray(from.x, from.y, from.z, d.x, d.y, d.z, len, scenery as never)) n += f < -1 ? 3 : 1;
+  }
+  return n;
 }
 
 /** An enemy ship going down: slow motion, low on the water, drifting round her stern quarter. */

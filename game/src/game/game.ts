@@ -726,8 +726,10 @@ export class Game implements Tickable {
     else land.startSkirmish(near, { marines: Math.min(8 + k, 2 + lvl + k), rivals: Math.min(6 + k, 2 + k + Math.floor(lvl / 2)), crew, level: lvl });
     // A second fight further inland (from danger 1 on good machines), and a third camp on the most dangerous islands.
     const far = camps.filter((c) => Math.hypot(c.x - near.x, c.z - near.z) > 70);
-    if (far[0] && lvl >= (k ? 1 : 2)) land.startSkirmish(far[0].clone(), { marines: 2 + Math.floor(lvl / 2) + (k ? 1 : 0), rivals: 2 + Math.floor(lvl / 2) + (k ? 1 : 0), crew: 0, level: lvl, cover: false });
-    if (far[1] && k && lvl >= 3) land.startSkirmish(far[1].clone(), { marines: 2 + Math.floor(lvl / 2), rivals: 2, crew: 0, level: lvl, cover: false });
+    // Camps further inland are calm until someone spots the captain: men on watch, walking a beat, drinking, talking.
+    // Alternate who holds them (an Armada post, then a rival pirates' camp) so the island feels contested.
+    if (far[0] && lvl >= (k ? 1 : 2)) land.spawnEnemies(far[0].clone(), 3 + Math.floor(lvl / 2) + (k ? 1 : 0), 'marine', lvl);
+    if (far[1] && k && lvl >= 2) land.spawnEnemies(far[1].clone(), 3 + Math.floor(lvl / 2), 'rival', lvl);
     this.combatT = 20;
   }
 

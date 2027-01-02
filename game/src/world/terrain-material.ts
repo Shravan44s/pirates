@@ -71,7 +71,8 @@ export function terrainMaterial(biome: Biome, tier: QualityTier) {
     const kMix = smoothstep(0.35, 0.65, meso.g);
     const sand = two(S, 1 / 13, 1 / 31, kMix);
     const grassA = two(G, 1 / 4.5, 1 / 13, kMix);
-    const grassB = texture(G2.d, xz.mul(1 / 5)), grassBn = texture(G2.n, xz.mul(1 / 5));
+    // Ultra's extra shadow cascade takes a sampler; WebGPU allows 16 per stage, so the second grass shares the first's normals.
+    const grassB = texture(G2.d, xz.mul(1 / 5)), grassBn = tier === 'ultra' ? grassA.n : texture(G2.n, xz.mul(1 / 5));
     const dirtD = texture(D.d, xz.mul(1 / 5)), dirtN = texture(D.n, xz.mul(1 / 5));
 
     // Grass layer is itself a patchwork of two ground covers.
