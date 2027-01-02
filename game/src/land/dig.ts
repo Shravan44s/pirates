@@ -1,10 +1,13 @@
 /**
- * Digging up treasure: stand on the site and hold interact to dig (the hole darkens and its rim of spoil grows), the
- * chest rises out of the sand, press interact to open it (camera push-in, golden glow, coins), then the captain lifts
- * it and carries it (slow walk, no weapons) until the game flow takes it with `release()`.
+ * Digging up treasure: stand on the site and hold interact (or attack with the shovel in hand) to dig. Every stroke of
+ * the shovel (land/shovel.ts: stab, foot on the tread, lever, lift, toss) cuts the hole deeper and throws a load onto a
+ * spoil pile beside it, with the camera on his front-left so the blade, the hole and the pile are all in view. Four
+ * strokes reach the lid: he steps back out of the hole, the ground gives way and the chest rises; press interact to open
+ * it (camera push-in, golden glow, coins), then the crew (or the captain) carry it until the game flow takes it with
+ * `release()`. Let go between strokes and the dig waits where it got to.
  *
- * The island terrain cannot be cut, so the hole is a decal that follows the ground: a dark pit fading into a raised,
- * lighter rim. The chest comes up through the ground.
+ * Until the digging is done the hole is a decal that follows the ground (a dark pit that widens and darkens with every
+ * stroke, inside a rim of thrown sand); then the terrain itself is cut (islands.setDug).
  */
 import * as THREE from 'three/webgpu';
 import { attribute, float, vec3 } from 'three/tsl';
@@ -13,16 +16,20 @@ import type { Engine } from '../core/engine';
 import { hud } from '../ui-bridge/store';
 import { Chest } from './chest';
 import type { GroundFn } from './character';
-import { propGeometry } from './gear';
+import { GeoBuilder } from './geo';
 import type { Player } from './player';
+import { STANCE } from './shovel';
 import { keepGBuffer } from '../render/shared';
 
 export type DigPhase = 'none' | 'buried' | 'rising' | 'closed' | 'opening' | 'carried' | 'dropped' | 'porters';
 export type Prompt = { text: string; action?: 'interact'; hold?: boolean; progress?: number } | null;
 
-const DIG_TIME = 5.5, REACH = 1.7, HOLE_R = 0.95, RINGS = 7, SEGS = 28;
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
-const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
+/** Strokes from the first cut to the lid, how close he must stand, the hole decal's size and grid. */
+const STROKES = 4, REACH = 1.7, HOLE_R = 0.95, RINGS = 7, SEGS = 28;
+/** The spoil pile: to his left (m) and a little behind the hole, where the tossed sand lands. */
+const PILE_LEFT = 1.25, PILE_BACK = 0.35;
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 
 export interface DigServices {
   engine: Engine;
@@ -54,10 +61,16 @@ export class Dig {
   private chest: Chest;
   private hole: THREE.Mesh;
   private holeGeo: THREE.BufferGeometry;
-  private shovel: THREE.Mesh;
-  private digging = false;
+  private pile: THREE.Mesh;
+  /** A run of strokes is under way (interact held, or more asked for). */
+  private session = false;
+  /** Interact was pressed again during a stroke: one more. */
+  private more = false;
+  /** Loads thrown onto the pile, how big it looks (0..1), and the moment the last load lands. */
+  private tosses = 0;
+  private pileK = 0;
+  private landT = -1;
   private t = 0;
-  private lastStrike = 0;
   private rise = 0;
   private shownProgress = -1;
   private camPos = new THREE.Vector3();
@@ -73,10 +86,10 @@ export class Dig {
     this.hole.visible = false;
     this.hole.receiveShadow = true;
     this.hole.renderOrder = 1;
-    this.shovel = new THREE.Mesh(propGeometry('shovel'), propMaterial);
-    this.shovel.castShadow = true;
-    this.shovel.visible = false;
-    s.engine.scene.add(this.chest.root, this.hole, this.shovel);
+    this.pile = new THREE.Mesh(pileGeometry(), propMaterial);
+    this.pile.castShadow = this.pile.receiveShadow = true;
+    this.pile.visible = false;
+    s.engine.scene.add(this.chest.root, this.hole, this.pile);
   }
 
   get carrying() { return this.phase === 'carried'; }
@@ -93,6 +106,9 @@ export class Dig {
     this.reach = REACH;
     this.hole.position.copy(site.pos);
     this.hole.visible = false;
+    this.tosses = 0;
+    this.pileK = 0;
+    this.pile.visible = false;
   }
 
   /** The search found the spot: the first scrape shows and digging can start from a little further away. */
@@ -107,13 +123,14 @@ export class Dig {
   cancel() {
     const p = this.player();
     if (this.phase === 'carried' && p) this.setCarry(p, false);
-    if (this.digging && p) this.stopDigging(p);
-    if (p && this.phase === 'opening') { p.locked = false; p.camera.cinematic = null; hud.set({ cinematic: false }); }
+    if (this.session && p) this.endSession(p);
+    if (p && (this.phase === 'rising' || this.phase === 'opening')) { p.locked = false; p.camera.cinematic = null; hud.set({ cinematic: false }); }
     this.site = null;
     this.phase = 'none';
     this.chest.root.visible = false;
     this.chest.setOpen(0);
     this.hole.visible = false;
+    this.pile.visible = false;
     this.prompt = null;
   }
 
@@ -144,8 +161,9 @@ export class Dig {
     this.t += dt;
     const p = this.player(), input = this.s.engine.input;
     this.prompt = null;
+    if (this.landT >= 0) this.landT -= dt;
     if (!p || !this.site || this.phase === 'none' || !p.alive) {
-      if (p && this.digging) this.stopDigging(p);
+      if (p && this.session) this.endSession(p);
       if (this.phase === 'carried' && p && !p.alive) this.drop();
       return;
     }
@@ -153,29 +171,25 @@ export class Dig {
     const near = Math.hypot(p.pos.x - site.x, p.pos.z - site.z) < (this.phase === 'buried' ? this.reach : REACH);
     switch (this.phase) {
       case 'buried': {
-        const can = near && !p.carrying && !p.isSwimming && !this.hidden;
-        if (can) this.prompt = { text: 'Dig', action: 'interact', hold: true, progress: this.progress };
-        if (can && input.down('interact')) {
-          if (!this.digging) this.startDigging(p);
-          this.progress = Math.min(1, this.progress + dt / DIG_TIME);
-          this.strikes(p);
-          if (this.progress >= 1) {
-            this.stopDigging(p);
-            this.phase = 'rising';
-            this.rise = 0;
-            this.chest.root.visible = true;
-            this.chest.root.position.set(site.x, this.s.ground(site.x, site.z) - 0.6, site.z);
-            this.chest.root.rotation.set(0, p.yaw + Math.PI, 0);
-            this.s.vfx.emit('dirt', site.clone(), { scale: 1.4, count: 30 });
-            this.s.islands?.setDug?.(this.site.id);
-          }
-        } else if (this.digging) this.stopDigging(p);
-        if (!this.hidden) input.consume('interact');
+        const pressed = !this.hidden && input.consume('interact');
+        if (this.session) {
+          this.prompt = { text: 'Digging', action: 'interact', hold: true, progress: this.progress };
+          if (pressed) this.more = true;
+        } else if (near && !p.carrying && !p.isSwimming && !this.hidden) {
+          this.prompt = { text: 'Dig', action: 'interact', hold: true, progress: this.progress };
+          if ((pressed || input.down('interact')) && p.action === 'free' && !p.scooping) this.startSession(p);
+        }
         break;
       }
       case 'rising':
+        // First he steps back out of the hole, then the ground gives way and the chest comes up.
+        if (this.rise < 0) {
+          this.rise += dt;
+          if (this.rise >= 0) this.breakGround(p);
+          break;
+        }
         this.rise = Math.min(1, this.rise + dt / 1.4);
-        if (this.rise >= 1) this.phase = 'closed';
+        if (this.rise >= 1) { this.phase = 'closed'; p.camera.cinematic = null; }
         break;
       case 'closed':
         if (near) this.prompt = { text: 'Open the chest', action: 'interact' };
@@ -262,45 +276,91 @@ export class Dig {
     hud.set({ cinematic: true });
   }
 
-  private startDigging(p: Player) {
-    this.digging = true;
-    this.lastStrike = this.t;
+  /** Attack with the shovel in hand near the site: dig. True if it took the job. */
+  useShovel() {
+    const p = this.player();
+    if (!p || !this.site || this.phase !== 'buried' || this.hidden || this.session) return false;
+    if (Math.hypot(p.pos.x - this.site.pos.x, p.pos.z - this.site.pos.z) >= this.reach) return false;
+    this.startSession(p);
+    return this.session;
+  }
+
+  private startSession(p: Player) {
+    const h = this.site!.pos;
+    this.session = true;
+    this.more = false;
     p.locked = true;
-    // Step up to the edge of the hole, facing its centre.
-    const h = this.site!.pos, dx = p.pos.x - h.x, dz = p.pos.z - h.z, d = Math.hypot(dx, dz) || 1;
-    _v.set(h.x + (dx / d) * 0.7, p.pos.y, h.z + (dz / d) * 0.7);
-    p.slideTo(_v);
-    p.face(h);
-    p.setWeapon('cutlass');
-    p.char.setGear('swordHand', false);
-    p.char.setGear('swordHip', true);
-    p.char.setGear('shovelBack', false);
-    p.char.play('dig', { fade: 0.25 });
     this.hole.visible = true;
-    this.shovel.visible = true;
+    // He stands the stance's length from the centre on the side he came from. Frame it from his front-left: the blade,
+    // the hole and the pile (on his left) in view, his face towards the camera.
+    let dx = h.x - p.pos.x, dz = h.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.05) { dx = Math.sin(p.yaw); dz = Math.cos(p.yaw); } else { dx /= d; dz /= d; }
+    const sx = h.x - dx * STANCE, sz = h.z - dz * STANCE, lx = dz, lz = -dx;
+    if (this.tosses === 0) this.pile.position.set(h.x + lx * PILE_LEFT - dx * PILE_BACK, 0, h.z + lz * PILE_LEFT - dz * PILE_BACK);
+    this.camPos.set(sx + dx * 1.75 + lx * 1.65, 0, sz + dz * 1.75 + lz * 1.65);
+    this.camPos.y = Math.max(this.s.ground(sx, sz), this.s.ground(this.camPos.x, this.camPos.z)) + 1.3;
+    this.camLook.set((sx + h.x) / 2 + lx * 0.35, this.s.ground(h.x, h.z) + 0.62, (sz + h.z) / 2 + lz * 0.35);
+    p.camera.cinematic = { pos: this.camPos, look: this.camLook };
+    if (!this.stroke(p)) this.endSession(p);
   }
 
-  private stopDigging(p: Player) {
-    this.digging = false;
+  /** One stroke of the shovel into the site; the next follows while interact is held (or pressed again). */
+  private stroke(p: Player) {
+    const h = this.site!.pos;
+    _v.set(h.x, this.s.ground(h.x, h.z), h.z);
+    return p.scoop(_v, 'dig', {
+      lift: () => { this.progress = Math.min(1, this.progress + 1 / STROKES); },
+      toss: () => { this.tosses++; this.landT = 0.3; },
+      end: (cut) => this.strokeDone(p, cut),
+    });
+  }
+
+  private strokeDone(p: Player, cut: boolean) {
+    if (!this.session || this.phase !== 'buried') return;
+    if (cut) { this.endSession(p); return; }
+    if (this.progress >= 1) { this.complete(p); return; }
+    const again = this.more || this.s.engine.input.down('interact') || p.shovelHeld || p.takeStroke();
+    this.more = false;
+    if (!again || !this.stroke(p)) this.endSession(p);
+  }
+
+  private endSession(p: Player) {
+    this.session = false;
     p.locked = false;
-    p.char.stop(0.3);
-    p.char.setGear('shovelBack', true);
-    p.setWeapon(p.weapon);
-    this.shovel.visible = false;
+    p.camera.cinematic = null;
   }
 
-  /** Dirt and the shovel sound once per dig cycle, when the blade bites. */
-  private strikes(p: Player) {
-    const a = p.char.action;
-    if (!a || a.clip !== 'dig') return;
-    const phase = a.time / a.duration;
-    if (phase > 0.45 && this.t - this.lastStrike > a.duration * 0.6) {
-      this.lastStrike = this.t;
-      _v.copy(this.site!.pos);
-      _v.y = this.s.ground(_v.x, _v.z) + 0.1;
-      this.s.vfx.emit('dirt', _v.clone(), { scale: 0.6 + this.progress * 0.4, count: 14 });
-      this.s.audio.play('dig_shovel', { pos: _v, rate: 0.9 + Math.random() * 0.2 });
+  /** The last load is out and the lid shows: he steps back out of the hole before the ground gives way. */
+  private complete(p: Player) {
+    this.session = false;
+    this.phase = 'rising';
+    this.rise = -0.55;
+    const h = this.site!.pos;
+    _v.set(p.pos.x - h.x, 0, p.pos.z - h.z);
+    if (_v.lengthSq() < 1e-4) _v.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    _v.normalize();
+    p.slideTo(_w.set(h.x + _v.x * 1.75, p.pos.y, h.z + _v.z * 1.75));
+    p.face(h);
+  }
+
+  /** The terrain takes the hole, and the chest starts up out of it. */
+  private breakGround(p: Player) {
+    const site = this.site!;
+    if (this.s.islands?.setDug) {
+      this.s.islands.setDug(site.id);
+      this.hole.visible = false;
     }
+    p.locked = false;
+    const g = this.s.ground(site.pos.x, site.pos.z);
+    this.chest.root.visible = true;
+    this.chest.root.position.set(site.pos.x, g - 0.6, site.pos.z);
+    this.chest.root.rotation.set(0, p.yaw + Math.PI, 0);
+    _v.set(site.pos.x, g + 0.08, site.pos.z);
+    this.s.vfx.emit('sand', _v, { dir: UP, scale: 1.3, count: 18, floor: g });
+    this.s.vfx.emit('dust', _v, { scale: 1.1 });
+    this.s.audio.play('sand_thud', { pos: _v, rate: 0.7 });
+    this.s.audio.play('dig_shovel', { pos: _v, rate: 0.8 });
   }
 
   private setCarry(p: Player, on: boolean) {
@@ -318,7 +378,8 @@ export class Dig {
       this.shapeHole();
       this.hole.visible = true;
     }
-    if (this.phase === 'rising' && this.site) {
+    this.drawPile(dt);
+    if (this.phase === 'rising' && this.site && this.rise >= 0) {
       const g = this.s.ground(this.site.pos.x, this.site.pos.z);
       const k = 1 - Math.pow(1 - this.rise, 3);
       this.chest.root.position.y = g - 0.6 + k * 0.62;
@@ -335,28 +396,19 @@ export class Dig {
       this.chest.root.position.set(_v.x + _w.x * 0.14, _v.y - 0.16, _v.z + _w.z * 0.14);
       this.chest.root.rotation.set(0, p.char.root.rotation.y, 0);
     }
-    if (this.digging && p && this.site) this.placeShovel(p);
     if (this.chest.root.visible) this.chest.update(dt, time);
   }
 
-  /** The dig clip is a generic two-handed pull, so the shovel is placed each frame: blade in the hole, shaft through the right hand. */
-  private placeShovel(p: Player) {
-    const hand = p.char.bones.hand_r;
-    hand.getWorldPosition(_v);
-    // The blade follows the hands (scooping up and out), never deeper than the hole.
-    const h = this.site!.pos;
-    _w.set(h.x + (_v.x - h.x) * 0.3, 0, h.z + (_v.z - h.z) * 0.3);
-    _w.y = Math.max(this.s.ground(_w.x, _w.z) - 0.12 - this.progress * 0.25, _v.y - 1.2);
-    _y.subVectors(_v, _w).normalize();
-    // Blade faces the digger.
-    _z.set(Math.sin(p.yaw), 0, Math.cos(p.yaw)).negate();
-    _x.crossVectors(_y, _z).normalize();
-    _z.crossVectors(_x, _y);
-    _m.makeBasis(_x, _y, _z);
-    _q.setFromRotationMatrix(_m);
-    this.shovel.quaternion.copy(_q);
-    // Blade tip (shovel y = -0.82) in the ground; the hand then holds the shaft wherever it meets it.
-    this.shovel.position.copy(_w).addScaledVector(_y, 0.82);
+  /** The spoil pile grows with each load as it lands, and sits on the ground (which sinks when the hole is cut). */
+  private drawPile(dt: number) {
+    if (!this.site || this.phase === 'none' || this.tosses === 0) { this.pile.visible = false; return; }
+    const want = this.landT >= 0 ? (this.tosses - 1) / STROKES : this.tosses / STROKES;
+    this.pileK += (Math.min(1, want) - this.pileK) * Math.min(1, dt * 10);
+    const k = this.pileK, o = this.pile.position;
+    this.pile.visible = k > 0.01;
+    o.y = this.s.ground(o.x, o.z) - 0.04;
+    const r = 0.2 + 0.36 * Math.sqrt(k);
+    this.pile.scale.set(r, 0.06 + 0.3 * k, r * 0.85);
   }
 
   /** Follows the ground: a dark pit in the middle, a raised ring of spoil around it, fading out at the edge. */
@@ -387,7 +439,8 @@ export class Dig {
     this.cancel();
     this.chest.dispose();
     this.hole.removeFromParent();
-    this.shovel.removeFromParent();
+    this.pile.removeFromParent();
+    this.pile.geometry.dispose();
     this.holeGeo.dispose();
   }
 }
@@ -420,4 +473,22 @@ function holeMaterial() {
   // See-through: keep it out of the post pipeline's normal buffer, or ambient occlusion draws it as solid shards.
   m.mrtNode = keepGBuffer();
   return m;
+}
+
+/** A heap of dug sand at unit size (radius 1, height 1): a lumpy dome whose foot spreads on the ground. */
+function pileGeometry() {
+  const g = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+    // Gentle lumps (a shovel heap, not a star), a soft rounded top and a foot that spreads on the sand.
+    const lump = 1 + 0.05 * Math.sin(a * 3 + 0.7) + 0.035 * Math.sin(a * 5 + y * 4) + 0.02 * Math.sin(a * 9 + 1.1);
+    const foot = 1 + 0.35 * (1 - y) * (1 - y);
+    p.setXYZ(i, x * lump * foot, Math.pow(y, 0.8) * (0.92 + 0.08 * Math.sin(a * 4 + 2)), z * lump * foot);
+  }
+  g.computeVertexNormals();
+  const b = new GeoBuilder();
+  b.add(g, new THREE.Matrix4(), { color: 0xb89a70, rough: 0.96 });
+  g.dispose();
+  return b.build();
 }

@@ -534,7 +534,8 @@ export function flintlock(b: GeoBuilder, m: THREE.Matrix4, o: Put) {
 
 export function shovel(b: GeoBuilder, m: THREE.Matrix4, o: { bone: number; slot: number }) {
   const at = (x: number, y: number, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => m.clone().multiply(M(x, y, z, rx, ry, rz, sx, sy, sz));
-  b.add(new THREE.CylinderGeometry(0.016, 0.018, 0.8, 8), at(0, -0.06), SURF.woodLight, o);
+  // The shaft runs from the socket right up into the D-grip.
+  b.add(new THREE.CylinderGeometry(0.016, 0.018, 0.91, 8), at(0, -0.005), SURF.woodLight, o);
   // D-grip at the top.
   b.add(tube([V(0, 0.44, 0), V(-0.045, 0.5, 0), V(-0.04, 0.58, 0), V(0, 0.6, 0), V(0.04, 0.58, 0), V(0.045, 0.5, 0), V(0, 0.44, 0)], 0.011, false, 6, 24), at(0, 0), SURF.woodLight, o);
   // Iron socket and a dished blade.

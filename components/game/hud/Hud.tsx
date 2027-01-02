@@ -148,13 +148,12 @@ export function Hud() {
           </div>
 
           {/* bottom: prompt, subtitles and the ship or captain panel. On touch the action button carries the prompt, and the
-              panel sits left of centre so the right thumb's buttons never cover it. */}
-          <div className={`absolute bottom-(--hud-b) flex flex-col items-center gap-3 ${touch ? 'left-[40%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'}`} style={z}>
+              panel sits left of centre so the right thumb's buttons never cover it. Ashore on touch the panel rises above the
+              touch layer so its item bar can be tapped, but lets every other touch through to the stick and the camera. */}
+          <div className={`absolute bottom-(--hud-b) flex flex-col items-center gap-3 ${touch ? 'left-[40%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'} ${touch && showPlayer ? 'z-[25]' : ''}`} style={z}>
             {!touch && <Prompt />}
             {!touch && <Subtitle />}
-            {/* On touch the panels hold no buttons (the pads do that), so thumbs pass through them to the stick; the port card's
-                buttons still take taps. */}
-            <motion.div animate={fade} className={touch && mode !== 'port' ? '' : 'pointer-events-auto'}>
+            <motion.div animate={fade} className={touch && showPlayer ? 'pointer-events-none' : 'pointer-events-auto'}>
               <AnimatePresence mode="wait">
                 {showShip && (
                   <motion.div key="ship" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} transition={{ duration: 0.5, ease: glide }}>

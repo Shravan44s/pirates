@@ -26,6 +26,8 @@ interface Emitter {
 
 const WOOD = [new THREE.Color(0.36, 0.22, 0.12), new THREE.Color(0.5, 0.33, 0.18), new THREE.Color(0.62, 0.45, 0.27)];
 const DIRT = [new THREE.Color(0.2, 0.14, 0.08), new THREE.Color(0.28, 0.2, 0.12)];
+/** Freshly dug sand: damper and darker than the beach. */
+const SAND = [new THREE.Color(0.55, 0.44, 0.3), new THREE.Color(0.45, 0.35, 0.23)];
 const GOLD = new THREE.Color(1, 1, 1);
 /** Sparkle colours: ruby, emerald, sapphire, diamond and gold. */
 const GEMS: [number, number, number][] = [[1, 0.12, 0.2], [0.2, 1, 0.45], [0.25, 0.45, 1], [0.9, 0.95, 1], [1, 0.8, 0.35]];
@@ -91,6 +93,7 @@ export class Vfx implements VfxAPI, Tickable {
       case 'splinters': return this.splinters(pos, dir, s, n);
       case 'sparks': return this.sparks(pos, dir, s, n, opts.color);
       case 'dirt': return this.dirt(pos, s, n);
+      case 'sand': return this.sand(pos, v ?? dir, !!v, s, n, opts.floor ?? pos.y - 0.05);
       case 'dust': return this.dust(pos, s, n);
       case 'coins': return this.coinBurst(pos, s, n);
       case 'sparkle': return this.sparkle(pos, s, n);
@@ -282,6 +285,29 @@ export class Vfx implements VfxAPI, Tickable {
     this.dust(p, s * 0.8, n);
   }
 
+  /**
+   * A shovel load of sand: small clumps that fly along `v` (a velocity, or a direction at a toss's speed) and settle on
+   * `floor`, and a fine sheet of sand-coloured dust that trails them.
+   */
+  private sand(p: THREE.Vector3, v: THREE.Vector3, isVel: boolean, s: number, n: (k: number) => number, floor: number) {
+    const rnd = () => this.rng.next();
+    const speed = isVel ? Math.min(7, v.length()) : 2.6 * s;
+    _dir2.copy(v).normalize();
+    for (let i = 0; i < n(10); i++) {
+      this.cone(_dir2, 0.32, _v);
+      const sp = speed * this.r(0.55, 1.1);
+      const k = this.r(0.018, 0.045) * Math.sqrt(s);
+      this.chunks.spawn({ x: p.x, y: p.y, z: p.z, vx: _v.x * sp, vy: _v.y * sp, vz: _v.z * sp, life: this.r(1.2, 2.2), sx: k, sy: k * 0.8, sz: k * 1.2, color: SAND[this.rng.int(0, 1)], floorY: floor }, rnd);
+    }
+    for (let i = 0; i < n(4); i++) {
+      const t = this.r(0, 0.25);
+      this.puff(p.x + _dir2.x * t, p.y + _dir2.y * t, p.z + _dir2.z * t, {
+        vx: _dir2.x * speed * this.r(0.3, 0.6), vy: _dir2.y * speed * this.r(0.2, 0.5) + 0.2, vz: _dir2.z * speed * this.r(0.3, 0.6), life: this.r(0.7, 1.4),
+        size: 0.14 * s, size1: this.r(0.5, 0.8) * s, grey: 0.6, r: 0.8, g: 0.69, b: 0.5, alpha: 0.32, drag: 3, wind: 0.5, frame: SMOKE.dust, fadeIn: 0.03,
+      });
+    }
+  }
+
   private dust(p: THREE.Vector3, s: number, n: (k: number) => number) {
     for (let i = 0; i < n(7); i++) {
       const a = this.r(0, 6.28);
@@ -427,6 +453,7 @@ export class Vfx implements VfxAPI, Tickable {
 }
 
 const _dir = new THREE.Vector3();
+const _dir2 = new THREE.Vector3();
 const _d2 = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _e = new THREE.Vector3();

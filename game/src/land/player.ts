@@ -8,15 +8,19 @@
  *   guns     flintlock pistol and musket: one ball each, then a loading cycle (powder, ball, ramrod, prime) that starts
  *            by itself after the shot (R starts it too) and must finish before the next shot. Right mouse aims over
  *            the shoulder with a gentle pull onto the nearest enemy; firing from the hip snaps to the target in front.
- *   grenade  G lobs a grenade onto the opponent in front (or where the reticle meets the ground); one at a time.
- *   Only the weapons the captain owns are in the wheel (story/data WEAPONS and the shipyard's upgrades).
+ *   bomb     a powder bomb in the fist (key 3): right mouse winds up, lights the fuse and shows the arc; attack throws
+ *            it where the reticle meets the ground (onto a body near it). G lobs one from any weapon at the opponent in
+ *            front. One at a time: the next is ready after the grenade upgrade's reload (land/bomb.ts).
+ *   shovel   key 4: carried on the shoulder; attack digs a stroke where he stands (a test scoop, or the dig or search
+ *            there), and interact on a dig site takes it out by itself (land/shovel.ts animates it).
+ *   The weapon bar's slots and the rules for taking an item out are in land/loadout.ts (keys 1-5, Q cycles).
  * Health comes back on its own after a few seconds out of harm's way.
  */
 import * as THREE from 'three/webgpu';
 import type RAPIER from '@dimforge/rapier3d-simd-compat';
 import { angleDiff, clamp, damp, dampAngle } from '../core/math';
 import type { Engine } from '../core/engine';
-import { hud } from '../ui-bridge/store';
+import { hud, type Weapon } from '../ui-bridge/store';
 import { ThirdPersonCamera } from './camera';
 import type { Character, GroundFn } from './character';
 import type { ClipName } from './clips';
@@ -25,6 +29,9 @@ import { Loader, isLongGun, musketMuzzle, type GunKind, type GunProps } from './
 import { weaponAt } from '../story/data';
 import { FRIENDLY_COLLIDERS } from './enemies';
 import { STILL, limitGroundMove } from './locomotion';
+import { cycle, pick, pickWeapon, slotOf, type LoadoutState, type PickResult } from './loadout';
+import { STANCE, ShovelRig, type StrokeEvents, type StrokeKind } from './shovel';
+import { BLAST, BombHand, FUSE, lob } from './bomb';
 
 const RADIUS = 0.32, HALF = 0.55, GRAVITY = 18, JUMP = 5.6;
 const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 2.6, SWIM = 2.4;
@@ -45,13 +52,19 @@ const COMBO: { clip: ClipName; speed: number; chain: number; damage: number; kno
 const REGEN_WAIT = 3.5, REGEN_RATE = 9;
 
 type State = 'free' | 'lunge' | 'attack' | 'roll' | 'busy' | 'dead' | 'stagger';
-export type PlayerWeapon = 'cutlass' | GunKind;
+export type PlayerWeapon = Weapon;
 /** Upgrade levels 0..5 (story/data UPGRADES). Musket, blunderbuss and grenades at 0 are not owned yet. */
 export interface PlayerUpgrades { blade?: number; pistol?: number; vitality?: number; musket?: number; blunderbuss?: number; grenades?: number }
-/** Grenade blast radius (m) and fuse (s). */
-const BLAST = 4.5, FUSE = 1.5;
+/** The hand-item keys, read every step (land/loadout.ts). */
+const SLOT_KEYS = ['weapon1', 'weapon2', 'weapon3', 'weapon4', 'weapon5'] as const;
+/** Clip time (s) of the throw where the arm is cocked back: the aiming pose with a bomb. */
+const WINDUP = 0.42;
+/** Seconds after the last stroke before a shovel taken out for a job goes back (and the weapon comes back). */
+const TOOL_LINGER = 1.4;
+const isGun = (w: PlayerWeapon): w is GunKind => w === 'pistol' || isLongGun(w);
 
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 
 export interface PlayerHooks {
   water: (x: number, z: number) => number;
@@ -76,13 +89,23 @@ export class Player implements Fighter {
   grenadeLevel = 0;
   grenadeCharge = 1;
   carrying = false;
-  /** While true (digging, opening a chest, cutscenes) movement and weapons are off. */
-  locked = false;
+  /** While true (digging, opening a chest, cutscenes, a shovel stroke) movement and weapons are off. */
+  get locked() { return this.lockedBy || this.rig.busy; }
+  set locked(on: boolean) { this.lockedBy = on; }
+  private lockedBy = false;
   readonly camera: ThirdPersonCamera;
   /** One loader per gun: each remembers whether it is loaded. */
   readonly guns: Record<GunKind, Loader>;
   /** The opponent an attack would lock on to right now (for the marker), or the one being fought. */
   focus: Fighter | null = null;
+  /**
+   * Set by Land: the shovel's attack in hand found something to work on (a dig or a search at his feet). False and he
+   * makes a test scoop where he stands.
+   */
+  onShovel: (() => boolean) | null = null;
+  /** The shovel (and the body that works it) and the bomb's fuse and arc. */
+  readonly rig: ShovelRig;
+  readonly bomb: BombHand;
   /** Shots and cuts landed, for tests and stats. */
   readonly tally = { swings: 0, hits: 0, shots: 0, shotHits: 0, parries: 0, dodges: 0 };
   /** Set by Land: the musket models. */
@@ -116,8 +139,20 @@ export class Player implements Fighter {
   private slide: THREE.Vector3 | null = null;
   private lastYaw = 0;
   private bladePower = 1;
+  /** A hand item asked for (key, Q, a tap on the bar) waiting for the current swing or roll to end. */
+  private pending: PickResult | null = null;
+  private pendingT = 0;
+  private request: Weapon | null = null;
+  private refusals = 0;
+  private refusedAt = new Map<string, number>();
+  private bombAim = false;
+  /** The weapon to go back to after a bomb is thrown or a job's shovel is put away. */
+  private returnTo: PlayerWeapon | null = null;
+  private toolIdle = 0;
+  /** Another shovel stroke was asked for while one was going. */
+  private moreStrokes = false;
 
-  constructor(readonly char: Character, private engine: Engine, private combat: CombatWorld, private ground: GroundFn, private hooks: PlayerHooks, at: THREE.Vector3, yaw: number) {
+  constructor(readonly char: Character, private engine: Engine, private combat: CombatWorld, private ground: GroundFn, private hooks: PlayerHooks, at: THREE.Vector3, yaw: number, propMaterial: THREE.Material) {
     const { world, R } = engine.physics;
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y + HALF + RADIUS + 0.02, at.z));
     this.body.userData = 'fighter';
@@ -140,14 +175,18 @@ export class Player implements Fighter {
     this.camera.reset(at, yaw);
     const audio = combat.s.audio;
     this.guns = { pistol: new Loader('pistol', audio), musket: new Loader('musket', audio), blunderbuss: new Loader('blunderbuss', audio) };
+    this.rig = new ShovelRig(engine.scene, propMaterial, char);
+    this.bomb = new BombHand(char, combat.s.vfx, audio);
     this.setWeapon('cutlass');
+    // Item keys pressed before he came ashore (or at sea) are not meant for him.
+    for (const a of [...SLOT_KEYS, 'weaponNext', 'weaponPrev'] as const) engine.input.consume(a);
   }
 
   get alive() { return this.state !== 'dead'; }
   get isSwimming() { return this.swimming; }
   get hurtAgo() { return this.time - this.hurtAt; }
-  /** The gun in hand (null with the cutlass). */
-  get gun(): Loader | null { return this.weapon === 'cutlass' ? null : this.guns[this.weapon]; }
+  /** The gun in hand (null with the cutlass, a bomb or the shovel). */
+  get gun(): Loader | null { return isGun(this.weapon) ? this.guns[this.weapon] : null; }
   get reloading() { return !!this.gun?.reloading; }
   get ammo() { return this.gun ? (this.gun.loaded ? 1 : 0) : 1; }
   /** What the player is doing, for tests: free, lunge, attack, roll, busy, dead or stagger. */
@@ -155,24 +194,38 @@ export class Player implements Fighter {
   get comboStep() { return this.combo; }
   get aiming() { return this.aimingGun; }
   get guarding() { return this.blocking; }
+  /** Winding up a bomb with the arc showing. */
+  get aimingBomb() { return this.bombAim; }
+
+  /** Whether an item can be in his hands at all (owned; the shovel always is; bombs once bought). */
+  has(w: PlayerWeapon) { return w === 'shovel' || (w === 'bomb' ? this.grenadeLevel > 0 : this.owned.includes(w)); }
 
   setWeapon(w: PlayerWeapon) {
-    if (this.carrying || !this.owned.includes(w)) return;
+    if (this.carrying || !this.has(w)) return;
     // Putting a gun away mid-load loses the cycle; it starts again when the gun comes back out.
     if (this.gun && this.gun.reloading && w !== this.weapon) { this.gun.cancel(); this.char.cancelFlinch(); }
+    if (w !== 'shovel' && this.rig.busy) this.rig.cancel();
     this.weapon = w;
     const c = this.char;
     c.setGear('swordHand', w === 'cutlass');
     c.setGear('swordHip', w !== 'cutlass');
     c.setGear('pistolHand', w === 'pistol');
     c.setGear('pistolHip', w !== 'pistol');
+    c.setGear('bombHand', w === 'bomb');
+    this.rig.want = w === 'shovel';
+    this.bomb.lit = false;
     const g = this.gun;
     if (g) { this.camera.aimFov = g.stats.fov; this.camera.aimDist = g.kind === 'musket' ? 1.25 : 1.5; }
-    if (w === 'cutlass') { this.camera.aiming = false; c.setUpper(null); }
-    else c.setUpper(null);
+    // Aiming a bomb pulls the camera back a little, to see where it comes down.
+    if (w === 'bomb') { this.camera.aimFov = 62; this.camera.aimDist = 2.3; }
+    if (w === 'cutlass') this.camera.aiming = false;
+    c.setUpper(null);
     // An empty gun drawn: start loading at once.
     if (g && !g.loaded) this.firedAt = this.time - 1;
   }
+
+  /** The weapon bar asks for an item (a click or a tap); it is taken out on the next step, if it can be. */
+  requestWeapon(w: Weapon) { this.request = w; }
 
   /** Hands are full: slow walk, no weapons, no jumping or rolling. */
   setCarrying(on: boolean) {
@@ -187,6 +240,11 @@ export class Player implements Fighter {
       c.setGear('swordHip', true);
       c.setGear('pistolHip', true);
       c.setUpper(null);
+      this.rig.cancel();
+      this.rig.want = false;
+      this.bomb.lit = false;
+      this.bombAim = false;
+      this.throwT = -1;
     } else this.setWeapon(this.weapon);
   }
 
@@ -214,7 +272,7 @@ export class Player implements Fighter {
     if ((u.musket ?? 0) > 0) this.owned.push('musket');
     if ((u.blunderbuss ?? 0) > 0) this.owned.push('blunderbuss');
     this.grenadeLevel = u.grenades ?? 0;
-    if (!this.owned.includes(this.weapon)) this.setWeapon('cutlass');
+    if (!this.has(this.weapon)) this.setWeapon('cutlass');
     const k = this.hp / this.maxHp;
     this.maxHp = 150 + 20 * (u.vitality ?? 0);
     this.hp = Math.round(this.maxHp * k);
@@ -233,6 +291,7 @@ export class Player implements Fighter {
     this.time += dt;
     this.prev.copy(this.pos);
     const c = this.char;
+    this.handItems(dt);
     if (this.state === 'dead') { this.moveBody(dt, 0, 0); return; }
     // A cutscene holds the camera: stand still until it hands control back.
     if (!this.camera.active) { this.moveBody(dt, 0, 0); return; }
@@ -244,26 +303,19 @@ export class Player implements Fighter {
     if (this.time - this.hurtAt > REGEN_WAIT && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + REGEN_RATE * dt);
 
     const free = !this.locked && (this.state === 'free' || this.state === 'attack' || this.state === 'lunge');
-    // Weapon switching: 1 cutlass, 2 pistol, 3 musket (pressing a gun's key again puts it away).
-    if (!this.locked && !this.carrying && !this.swimming && (this.state === 'free' || this.state === 'stagger')) {
-      if (input.consume('weapon1')) this.setWeapon('cutlass');
-      if (input.consume('weapon2')) this.setWeapon(this.weapon === 'pistol' ? 'cutlass' : 'pistol');
-      // 3 cycles through the long guns owned (musket, blunderbuss), then back to the cutlass.
-      if (input.consume('weapon3')) {
-        const longs = this.owned.filter((w) => isLongGun(w as GunKind));
-        const i = longs.indexOf(this.weapon);
-        this.setWeapon(i < 0 ? longs[0] ?? 'cutlass' : longs[i + 1] ?? 'cutlass');
-      }
-    }
     const armed = !this.locked && !this.carrying && !this.swimming && this.state !== 'roll' && this.state !== 'stagger';
     const gun = this.gun;
-    const guard = armed && !gun && input.down('aim') && this.state === 'free';
+    const guard = armed && this.weapon === 'cutlass' && input.down('aim') && this.state === 'free';
     // The perfect-parry window opens when the guard goes up, so parrying is about timing, not holding.
     if (guard && !this.blocking) this.blockAt = this.time;
     this.blocking = guard;
-    this.aimingGun = armed && !!gun && !gun.reloading && input.down('aim') && this.state === 'free';
+    // A bomb in hand aims like a gun (walk, face where the camera looks): the arm cocks and the fuse is lit.
+    this.bombAim = armed && this.weapon === 'bomb' && input.down('aim') && this.state === 'free' && this.throwT < 0 && this.grenadeCharge >= 1;
+    if (this.bombAim) this.bomb.lit = true;
+    this.aimingGun = this.bombAim || (armed && !!gun && !gun.reloading && input.down('aim') && this.state === 'free');
     this.camera.aiming = this.aimingGun;
-    if (!gun) c.setUpper(this.blocking ? 'block' : null, { at: 0.32, fade: 0.08 });
+    if (this.weapon === 'bomb') { if (this.throwT < 0) c.setUpper(this.bombAim ? 'throw' : null, { at: WINDUP, fade: 0.16 }); }
+    else if (!gun) c.setUpper(this.blocking ? 'block' : null, { at: 0.32, fade: 0.08 });
     else if (!gun.reloading) c.setUpper(this.aimingGun ? 'pistolAim' : null, { fade: 0.1 });
 
     if (armed) this.weaponInput(dt);
@@ -272,15 +324,9 @@ export class Player implements Fighter {
 
     // Dodge roll: cancels a swing at any point.
     if (input.consume('dodge') && (free || this.state === 'stagger') && !this.locked && !this.carrying && !this.swimming && this.grounded && this.stamina > 0.12) this.startRoll();
-    // Throw a grenade (once one is ready).
+    // Bombs: the next one comes with time; G lobs one from any weapon.
     if (this.grenadeLevel > 0 && this.grenadeCharge < 1) this.grenadeCharge = Math.min(1, this.grenadeCharge + dt / weaponAt('grenade', this.grenadeLevel).reload);
-    if (input.consume('throw') && armed && this.state === 'free' && this.grenadeLevel > 0 && this.grenadeCharge >= 1 && this.throwT < 0 && !c.upperBusy) {
-      this.throwT = 0;
-      c.setGear('bombHand', true);
-      c.flinch('throw', { speed: 1.3 });
-      c.secondary.kick(0.6);
-      c.face.express('shout', 0.7);
-    }
+    if (input.consume('throw') && armed && this.state === 'free') this.startThrow(false);
     if (this.throwT >= 0) this.updateThrow(dt);
 
     // Movement intent relative to the camera.
@@ -400,6 +446,13 @@ export class Player implements Fighter {
   private weaponInput(dt: number) {
     const input = this.engine.input;
     const gun = this.gun;
+    if (this.weapon === 'bomb' || this.weapon === 'shovel') {
+      input.consume('reload');
+      if (!input.consume('fire') || this.state !== 'free') return;
+      if (this.weapon === 'bomb') this.startThrow(this.bombAim);
+      else this.useShovel();
+      return;
+    }
     if (gun) {
       this.queued = false;
       if (input.consume('reload') && !gun.loaded) this.startReload();
@@ -609,32 +662,247 @@ export class Player implements Fighter {
     c.play('roll', { speed: 1.35, fade: 0.05, blendOut: 0.2 });
   }
 
+  /** A bomb leaves the hand: G from any weapon (at the opponent in front), or attack with one in hand (where it is aimed). */
+  private startThrow(aimed: boolean) {
+    const c = this.char;
+    if (this.throwT >= 0 || c.upperBusy) return;
+    if (this.grenadeLevel <= 0 || this.grenadeCharge < 1) {
+      const r = pick({ ...this.loadout(), weapon: 'cutlass' }, 'bomb');
+      if ('refuse' in r) this.refuse('bomb', r.refuse);
+      return;
+    }
+    this.throwT = 0;
+    this.throwAimed = aimed;
+    // Whatever is in the throwing hand goes to the belt (or the back) for the moment of the throw.
+    c.setGear('swordHand', false);
+    c.setGear('pistolHand', false);
+    c.setGear('swordHip', true);
+    c.setGear('pistolHip', true);
+    c.setGear('bombHand', true);
+    this.rig.want = false;
+    this.bomb.lit = true;
+    c.setUpper(null, { fade: 0.05 });
+    c.flinch('throw', { speed: 1.3 });
+    c.secondary.kick(0.6);
+    c.face.express('shout', 0.7);
+  }
+
   private updateThrow(dt: number) {
     const c = this.char;
     this.throwT += dt;
     if (this.throwT > 0.45 && c.hasGear('bombHand')) {
       c.setGear('bombHand', false);
+      this.bomb.lit = false;
       this.grenadeCharge = 0;
       const w = weaponAt('grenade', this.grenadeLevel);
       c.bladePoint(0, _v);
-      // Lob it onto the opponent in front, else where the reticle meets the ground, within the grenade's range.
-      const f = this.combat.pickTarget(this, this.intentYaw(), w.range, 0.8);
-      if (f) _t.copy(f.pos);
-      else {
-        const { origin, dir } = this.camera.aimRay(_o, _d);
-        let r = 4;
-        for (; r < w.range + 4; r += 1) if (origin.y + dir.y * r < this.ground(origin.x + dir.x * r, origin.z + dir.z * r)) break;
-        _t.copy(origin).addScaledVector(dir, r);
-        const flat = Math.hypot(_t.x - this.pos.x, _t.z - this.pos.z);
-        if (flat > w.range) _t.set(this.pos.x + ((_t.x - this.pos.x) / flat) * w.range, 0, this.pos.z + ((_t.z - this.pos.z) / flat) * w.range);
-        _t.y = this.ground(_t.x, _t.z);
-      }
-      const T = clamp(Math.hypot(_t.x - _v.x, _t.z - _v.z) / 13, 0.45, 1.3);
-      const vel = new THREE.Vector3((_t.x - _v.x) / T, (_t.y + 0.1 - _v.y) / T + 0.5 * 9.81 * T, (_t.z - _v.z) / T);
-      this.combat.throwBomb(this, _v.clone(), vel, FUSE - 0.2 + T * 0.3, w.damage, BLAST);
+      this.bombTarget(this.throwAimed, w.range, _t);
+      const T = lob(_v, _t, _f);
+      this.combat.throwBomb(this, _v.clone(), _f.clone(), FUSE - 0.2 + T * 0.3, w.damage, BLAST);
       this.combat.s.audio.play('bomb_fuse', { pos: _v, volume: 0.6 });
     }
-    if (!c.upperBusy) this.throwT = -1;
+    if (!c.upperBusy) {
+      this.throwT = -1;
+      // Thrown from the bomb slot: back to what was in hand before (the next bomb is on its way). Else it comes back out.
+      this.setWeapon(this.weapon === 'bomb' ? this.takeReturn() : this.weapon);
+    }
+  }
+
+  /**
+   * Where a bomb comes down: aimed, where the reticle meets the ground, or on the body right by it; thrown from the hip,
+   * on the opponent in front, else the reticle. Never beyond the bomb's range.
+   */
+  private bombTarget(aimed: boolean, range: number, out: THREE.Vector3) {
+    const f = aimed ? this.focus : this.combat.pickTarget(this, this.intentYaw(), range, 0.8);
+    if (f?.alive && Math.hypot(f.pos.x - this.pos.x, f.pos.z - this.pos.z) <= range) return out.copy(f.pos);
+    const { origin, dir } = this.camera.aimRay(_o, _d);
+    let r = 3;
+    for (; r < range + 6; r += 0.5) if (origin.y + dir.y * r < this.ground(origin.x + dir.x * r, origin.z + dir.z * r)) break;
+    out.copy(origin).addScaledVector(dir, r);
+    const flat = Math.hypot(out.x - this.pos.x, out.z - this.pos.z);
+    if (flat > range) out.set(this.pos.x + ((out.x - this.pos.x) / flat) * range, 0, this.pos.z + ((out.z - this.pos.z) / flat) * range);
+    out.y = this.ground(out.x, out.z);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- hand items and the shovel
+
+  /** What the weapon bar rules (land/loadout.ts) need to know, refilled each time. */
+  private loadout(): LoadoutState {
+    const ls = this.ls, level = this.grenadeLevel;
+    ls.weapon = this.weapon;
+    ls.owned = this.owned;
+    ls.bomb = level > 0 ? this.grenadeCharge : undefined;
+    ls.bombIn = level > 0 ? (1 - this.grenadeCharge) * weaponAt('grenade', level).reload : undefined;
+    ls.carrying = this.carrying;
+    ls.swimming = this.swimming;
+    return ls;
+  }
+  private readonly ls: LoadoutState = { weapon: 'cutlass', owned: [] };
+
+  /**
+   * Hand items: keys 1-5, Q / the pad to cycle, taps on the weapon bar. Read every step: an item asked for in the middle
+   * of a swing, a roll or a stroke comes out when it ends; one asked for in a cutscene or while busy is dropped.
+   */
+  private handItems(dt: number) {
+    const input = this.engine.input;
+    let asked: PickResult | null = null, item: Weapon = 'cutlass';
+    for (const a of SLOT_KEYS) {
+      if (!input.consume(a)) continue;
+      const slot = slotOf(a)!;
+      asked = pick(this.loadout(), slot);
+      item = slot === 'longgun' ? 'musket' : slot;
+    }
+    for (const dir of [1, -1] as const) {
+      if (!input.consume(dir > 0 ? 'weaponNext' : 'weaponPrev')) continue;
+      const w = cycle(this.loadout(), dir);
+      asked = w ? { weapon: w } : pick(this.loadout(), 'cutlass');
+    }
+    if (this.request) { item = this.request; asked = pickWeapon(this.loadout(), this.request); this.request = null; }
+    if (asked) { this.pending = asked; this.pendingItem = item; this.pendingT = 0.8; }
+    this.toolStep(dt);
+    const p = this.pending;
+    if (!p) return;
+    this.pendingT -= dt;
+    if (this.state === 'dead' || !this.camera.active || this.lockedBy || this.pendingT <= 0) { this.pending = null; return; }
+    if ('refuse' in p) { this.pending = null; this.refuse(this.pendingItem, p.refuse); return; }
+    // Wait for the swing, roll, throw or stroke to end.
+    if (this.rig.busy || this.throwT >= 0 || (this.state !== 'free' && this.state !== 'stagger')) return;
+    this.pending = null;
+    if (p.weapon === this.weapon) return;
+    if (p.weapon === 'bomb' || this.weapon !== 'shovel' || !this.toolJob) this.returnTo = this.weapon;
+    this.toolJob = false;
+    this.setWeapon(p.weapon);
+  }
+  private pendingItem: Weapon = 'cutlass';
+  private throwAimed = false;
+  /** The shovel came out for a job (a dig, a search) and goes back when it is done. */
+  private toolJob = false;
+  private slideWait = 0;
+  private thudT = -1;
+  private readonly thudAt = new THREE.Vector3();
+
+  /** Something could not be taken out: say why (not the same words twice in a row quickly) and shake its slot. */
+  private refuse(item: Weapon, text: string) {
+    hud.patch('player', { refused: { weapon: item, n: ++this.refusals } });
+    this.say(text);
+  }
+
+  private say(text: string) {
+    if (this.time - (this.refusedAt.get(text) ?? -10) < 1.6) return;
+    this.refusedAt.set(text, this.time);
+    hud.toast(text, 'info', 1800);
+  }
+
+  /** The weapon to go back to after a thrown bomb or a job's shovel (the bomb only if another one is ready). */
+  private takeReturn(): PlayerWeapon {
+    const w = this.returnTo;
+    this.returnTo = null;
+    if (!w || !this.has(w) || w === 'shovel' || (w === 'bomb' && this.grenadeCharge < 1)) return 'cutlass';
+    return w;
+  }
+
+  /** The shovel's stroke clock, a roll or a hit cutting a stroke short, and the shovel going back after a job. */
+  private toolStep(dt: number) {
+    const input = this.engine.input, rig = this.rig;
+    if (rig.busy) {
+      if (this.state === 'dead' || !this.camera.active) rig.cancel();
+      // A tap of attack during a stroke asks for one more.
+      else if (this.weapon === 'shovel' && input.consume('fire')) this.moreStrokes = true;
+      if (rig.busy && input.consume('dodge')) {
+        rig.cancel();
+        if (!this.locked && this.grounded && this.stamina > 0.12) this.startRoll();
+      }
+    }
+    this.slideWait = this.slide ? this.slideWait + dt : 0;
+    rig.fixed(dt, !!this.slide && this.slideWait < 0.7);
+    if (this.thudT >= 0 && (this.thudT -= dt) < 0) this.combat.s.audio.play('sand_thud', { pos: this.thudAt, rate: 0.9 + Math.random() * 0.2 });
+    if (this.toolJob && this.weapon === 'shovel' && !rig.busy && !this.lockedBy) {
+      this.toolIdle += dt;
+      if (this.toolIdle > TOOL_LINGER) { this.toolJob = false; this.setWeapon(this.takeReturn()); }
+    } else this.toolIdle = 0;
+  }
+
+  /** The shovel's attack: the dig or the search at his feet if there is one, else a test scoop just in front of him. */
+  private useShovel() {
+    if (this.onShovel?.()) return;
+    _t.set(this.pos.x + Math.sin(this.yaw) * STANCE, 0, this.pos.z + Math.cos(this.yaw) * STANCE);
+    _t.y = this.ground(_t.x, _t.z);
+    this.scoop(_t, 'test', {
+      toss: () => this.say('Nothing here but sand'),
+      end: (cut) => { if (!cut && (this.takeStroke() || this.shovelHeld)) this.useShovel(); },
+    });
+  }
+
+  /** Attack held down with the shovel in hand (keep digging). */
+  get shovelHeld() { return this.weapon === 'shovel' && this.engine.input.down('fire'); }
+
+  /** Whether another stroke was asked for during the last one (and forget it). */
+  takeStroke() {
+    const more = this.moreStrokes;
+    this.moreStrokes = false;
+    return more;
+  }
+
+  /** Busy with a shovel stroke. */
+  get scooping() { return this.rig.busy; }
+
+  /**
+   * One shovel stroke with the blade going in at `at`: the shovel comes out for it if it is not in hand (and goes back a
+   * moment after the last stroke), and he steps to stand just behind the spot, facing it. False if he cannot now.
+   */
+  scoop(at: THREE.Vector3, kind: StrokeKind, events: StrokeEvents = {}) {
+    if (this.state !== 'free' || this.carrying || this.swimming || this.rig.busy || this.throwT >= 0) return false;
+    if (this.weapon !== 'shovel') { this.returnTo = this.weapon; this.setWeapon('shovel'); this.toolJob = true; }
+    if (this.weapon !== 'shovel') return false;
+    this.moreStrokes = false;
+    this.toolIdle = 0;
+    this.blocking = false;
+    this.aimingGun = false;
+    this.camera.aiming = false;
+    let dx = at.x - this.pos.x, dz = at.z - this.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.05) { dx = Math.sin(this.yaw); dz = Math.cos(this.yaw); d = 1; }
+    else this.yaw = Math.atan2(dx, dz);
+    // Stand the stance's length behind the spot.
+    const k = (Math.hypot(at.x - this.pos.x, at.z - this.pos.z) - STANCE) / d;
+    this.slide = Math.abs(k * d) > 0.08 ? new THREE.Vector3(this.pos.x + dx * k, this.pos.y, this.pos.z + dz * k) : null;
+    return this.rig.begin(kind, at, this.strokeFx(events));
+  }
+
+  /** The sound and the sand of every stroke, around what the job adds. */
+  private strokeFx(e: StrokeEvents): StrokeEvents {
+    const { vfx, audio } = this.combat.s;
+    return {
+      bite: (at) => {
+        _v.set(at.x, this.ground(at.x, at.z) + 0.04, at.z);
+        vfx.emit('sand', _v, { dir: UP, scale: 0.45, count: 5, floor: _v.y - 0.04 });
+        vfx.emit('dust', _v, { scale: 0.3, count: 2 });
+        audio.play('dig_shovel', { pos: _v, rate: 0.92 + Math.random() * 0.16 });
+        e.bite?.(at);
+      },
+      push: (at) => {
+        audio.play('footstep_sand', { pos: at, rate: 0.7 });
+        audio.play('dig_shovel', { pos: at, rate: 0.72, volume: 0.55 });
+        e.push?.(at);
+      },
+      lift: (at) => {
+        vfx.emit('sand', at, { dir: DOWN, scale: 0.3, count: 3, floor: this.ground(at.x, at.z) });
+        e.lift?.(at);
+      },
+      toss: (at, vel) => {
+        const floor = this.ground(at.x, at.z);
+        vfx.emit('sand', at, { velocity: vel, scale: 1, count: 14, floor });
+        audio.play('sand_toss', { pos: at, rate: 0.9 + Math.random() * 0.2 });
+        // The load lands a moment later.
+        this.thudAt.copy(at).addScaledVector(vel, 0.3).setY(floor);
+        this.thudT = 0.3;
+        e.toss?.(at, vel);
+      },
+      end: (cut) => {
+        this.slide = null;
+        e.end?.(cut);
+      },
+    };
   }
 
   // ---------------------------------------------------------------- Fighter
@@ -656,8 +924,9 @@ export class Player implements Fighter {
         return 'blocked';
       }
     }
-    // Forgiving: the captain takes a little less than what is dealt.
+    // Forgiving: the captain takes a little less than what is dealt. A blow stops a shovel stroke.
     this.hp -= hit.damage * 0.8;
+    this.rig.cancel();
     this.hurtAt = this.time;
     this.look.flash = 1;
     this.engine.input.rumble(0.5, 120);
@@ -677,6 +946,7 @@ export class Player implements Fighter {
 
   stagger() {
     if (this.state === 'dead') return;
+    this.rig.cancel();
     this.state = 'stagger';
     this.char.play('knockback', { speed: 1.3, fade: 0.06 });
   }
@@ -692,6 +962,7 @@ export class Player implements Fighter {
     this.hurtAt = this.time;
     this.look.flash = 1;
     this.gun?.cancel();
+    this.rig.cancel();
     this.blocking = false;
     this.camera.aiming = false;
     this.state = 'busy';
@@ -716,6 +987,7 @@ export class Player implements Fighter {
     this.stamina = 1;
     this.state = 'free';
     for (const g of Object.values(this.guns)) { g.loaded = true; g.cancel(); }
+    this.rig.cancel();
     this.char.stop(0.3);
     this.teleport(at);
   }
@@ -752,10 +1024,22 @@ export class Player implements Fighter {
       this.camera.aimRay(_o, _d);
       c.lookTarget = _o.clone().addScaledVector(_d, 20);
     } else c.lookTarget = this.focus ? this.focus.pos.clone().setY(this.focus.pos.y + 1.5) : null;
+    // Digging, he watches the blade.
+    if (this.rig.busy) c.lookTarget = this.rig.tip.clone();
     this.look.flash = damp(this.look.flash, 0, 10, dt);
+    this.rig.unpose();
     c.update(dt);
+    this.rig.pose(dt, alpha);
     this.camera.update(dt, c.root.position);
     this.drawMusket();
+    this.bomb.preview = this.bombAim;
+    if (this.bombAim) {
+      // The arc from the hand to where the reticle puts the bomb down.
+      c.bladePoint(0, this.bomb.from);
+      this.bombTarget(true, weaponAt('grenade', this.grenadeLevel).range, _t);
+      this.bomb.flight = lob(this.bomb.from, _t, this.bomb.vel);
+    }
+    this.bomb.update(dt, c.hasGear('bombHand'));
     this.hudT -= dt;
     if (this.hudT <= 0) {
       this.hudT = 0.1;
@@ -764,6 +1048,8 @@ export class Player implements Fighter {
         hp: Math.round(this.hp), maxHp: this.maxHp, stamina: Math.round(this.stamina * 100) / 100, weapon: this.weapon, ammo: this.ammo, maxAmmo: 1,
         reloading: this.reloading, carrying: this.carrying, reload: g?.reloading ? Math.round(g.t * 100) / 100 : g && !g.loaded ? 0 : 1, reloadStage: g?.stage ?? null,
         weapons: this.owned, grenade: this.grenadeLevel > 0 ? Math.round(this.grenadeCharge * 100) / 100 : undefined,
+        bombIn: this.grenadeLevel > 0 && this.grenadeCharge < 1 ? Math.ceil((1 - this.grenadeCharge) * weaponAt('grenade', this.grenadeLevel).reload) : undefined,
+        swimming: this.swimming,
       });
       if (hud.get().aiming !== this.camera.aiming) hud.set({ aiming: this.camera.aiming });
       hud.set({ compass: this.camera.yaw + Math.PI });
@@ -779,7 +1065,7 @@ export class Player implements Fighter {
       if (!this.owned.includes(k)) continue;
       const g = this.guns[k];
       // One long gun on the back at a time (the other stays with the boat).
-      if (this.weapon !== k || this.carrying || this.locked || this.state === 'dead') { if (!slung && !isLongGun(this.weapon)) { slung = true; props.add(this.char, 'slung', null, -1, k); } continue; }
+      if (this.weapon !== k || this.carrying || this.locked || this.throwT >= 0 || this.state === 'dead') { if (!slung && (!isLongGun(this.weapon) || this.throwT >= 0)) { slung = true; props.add(this.char, 'slung', null, -1, k); } continue; }
       if (g.reloading) props.add(this.char, 'reload', null, g.stage === 'Ramrod' ? clamp((g.t - 0.42) / 0.42, 0, 1) : -1, k);
       else if (this.aimingGun || this.time - this.firedAt < 0.4) {
         const { origin, dir } = this.camera.aimRay(_o, _d);
@@ -794,6 +1080,10 @@ export class Player implements Fighter {
     const w = this.engine.physics.world;
     w.removeCharacterController(this.kcc);
     w.removeRigidBody(this.body);
+    this.rig.dispose();
+    this.bomb.dispose();
     this.char.dispose();
+    // Keys of the land (E, Q) double as broadsides at sea: leave no press behind for the ship.
+    for (const a of ['fireLeft', 'fireRight', 'ammoNext', 'spyglass'] as const) this.engine.input.consume(a);
   }
 }

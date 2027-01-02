@@ -46,7 +46,7 @@ export const LAND: Pad[] = [
   { id: 'reload', action: 'reload', icon: 'reload', label: 'Reload', x: 272, y: 150, d: 52 },
   { id: 'pistol', action: 'weapon2', icon: 'pistol', label: 'Pistol', x: 250, y: 240, d: 52 },
   { id: 'bomb', action: 'throw', icon: 'bomb', label: 'Grenade', x: 156, y: 262, d: 50, hold: true },
-  { id: 'longgun', action: 'weapon3', icon: 'pistol', label: 'Musket', x: 330, y: 214, d: 52 },
+  { id: 'longgun', action: 'weapon5', icon: 'musket', label: 'Musket', x: 330, y: 214, d: 52 },
 ];
 export const SEA: Pad[] = [
   { id: 'fireRight', action: 'fireRight', icon: 'cannon', label: 'Starboard', x: 84, y: 88, d: 80 },

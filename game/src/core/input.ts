@@ -10,21 +10,24 @@ import * as THREE from 'three/webgpu';
 export type Action =
   | 'fire' | 'aim' | 'jump' | 'sprint' | 'dodge' | 'crouch' | 'interact' | 'reload' | 'throw'
   | 'fireLeft' | 'fireRight' | 'sailUp' | 'sailDown' | 'spyglass' | 'anchor' | 'board'
-  | 'map' | 'pause' | 'inventory' | 'camera' | 'weapon1' | 'weapon2' | 'weapon3' | 'ammoNext' | 'quests';
+  | 'map' | 'pause' | 'inventory' | 'camera' | 'weapon1' | 'weapon2' | 'weapon3' | 'ammoNext' | 'quests'
+  // Ashore: 4 the shovel, 5 the long gun, next / previous hand item (land/loadout.ts has the slot order).
+  | 'weapon4' | 'weapon5' | 'weaponNext' | 'weaponPrev';
 
 const DEFAULT_KEYS: Record<string, Action[]> = {
   Mouse0: ['fire'], Mouse2: ['aim'],
   Space: ['jump', 'anchor'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyV: ['dodge'], KeyC: ['crouch'],
-  KeyE: ['interact', 'fireRight'], KeyQ: ['fireLeft'], KeyR: ['reload', 'ammoNext'], KeyG: ['throw'], KeyF: ['board'],
+  KeyE: ['interact', 'fireRight'], KeyQ: ['fireLeft', 'weaponNext'], KeyR: ['reload', 'ammoNext'], KeyG: ['throw'], KeyF: ['board'],
   KeyZ: ['spyglass'], KeyM: ['map'], KeyJ: ['quests'], Tab: ['inventory'], Escape: ['pause'], KeyP: ['pause'], KeyT: ['camera'],
-  Digit1: ['weapon1'], Digit2: ['weapon2'], Digit3: ['weapon3'],
+  Digit1: ['weapon1'], Digit2: ['weapon2'], Digit3: ['weapon3'], Digit4: ['weapon4'], Digit5: ['weapon5'],
+  Numpad1: ['weapon1'], Numpad2: ['weapon2'], Numpad3: ['weapon3'], Numpad4: ['weapon4'], Numpad5: ['weapon5'],
 };
 
 // Standard gamepad mapping (Xbox names).
 const PAD_BUTTONS: Partial<Record<number, Action[]>> = {
-  0: ['jump', 'anchor'], 1: ['dodge'], 2: ['interact', 'reload'], 3: ['board', 'weapon1'],
+  0: ['jump', 'anchor'], 1: ['dodge'], 2: ['interact', 'reload'], 3: ['board', 'weaponNext'],
   4: ['fireLeft', 'throw'], 5: ['fireRight'], 6: ['aim'], 7: ['fire'],
-  8: ['map'], 9: ['pause'], 10: ['sprint'], 11: ['crouch', 'camera'], 12: ['sailUp'], 13: ['sailDown'], 14: ['ammoNext'], 15: ['spyglass'],
+  8: ['map'], 9: ['pause'], 10: ['sprint'], 11: ['crouch', 'camera'], 12: ['sailUp'], 13: ['sailDown'], 14: ['ammoNext', 'weaponPrev'], 15: ['spyglass', 'weaponNext'],
 };
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';

@@ -1,12 +1,14 @@
 /**
  * Sounds that are synthesised in the browser instead of downloaded: cannons, explosions, thunder, the cannonball
- * whistle, flintlock shots, the ship's bell, war drums, a fuse, a flapping sail and the gem sparkle.
+ * whistle, flintlock shots, the ship's bell, war drums, a fuse, a flapping sail, the gem sparkle, and a shovel load of
+ * sand leaving the blade and landing on the pile.
  * Each recipe writes mono samples with plain DSP (noise, one-pole and biquad filters, envelopes). They cost nothing to
  * download and every variant is different but repeatable (seeded). About 2-10 ms of CPU per variant.
  */
 import { Rng } from '../math';
 
-export type Recipe = 'cannon' | 'cannonFar' | 'explosion' | 'thunder' | 'whistle' | 'pistol' | 'musket' | 'bell' | 'drum' | 'fuse' | 'flap' | 'sparkle';
+export type Recipe = 'cannon' | 'cannonFar' | 'explosion' | 'thunder' | 'whistle' | 'pistol' | 'musket' | 'bell' | 'drum' | 'fuse' | 'flap' | 'sparkle'
+  | 'sandToss' | 'sandThud';
 
 const TAU = Math.PI * 2;
 
@@ -352,6 +354,32 @@ function sparkle(rng: Rng, sr: number) {
   return normalize(out, 0.85);
 }
 
+function sandToss(rng: Rng, sr: number) {
+  // A shovel load leaving the blade: a soft whoosh, then a shower of grains that thins out as the load spreads.
+  const out = new Float32Array(Math.floor(sr * 0.7));
+  const lp = new Biquad(sr).lowpass(700, 0.7), bp = new Biquad(sr).bandpass(rng.range(2600, 3600), 0.9), hp = new Biquad(sr).highpass(1500, 0.7);
+  let grain = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sr, x = rng.next() * 2 - 1;
+    if (rng.next() < (900 * decay(t, 0.22)) / sr) grain = rng.range(0.4, 1);
+    grain *= 0.992;
+    out[i] = lp.run(x) * ad(t, 0.04, 0.09) * 0.9 + bp.run(x) * ad(t, 0.03, 0.2) * 0.6 + hp.run(x) * grain * 0.35;
+  }
+  fadeOut(out, sr, 0.08);
+  return normalize(out, 0.85);
+}
+
+function sandThud(rng: Rng, sr: number) {
+  // Damp sand landing on the pile: a soft low thump and a patter of grains settling after it.
+  const out = new Float32Array(Math.floor(sr * 0.5));
+  addThump(out, sr, 0, rng.range(120, 160), 60, 0.03, 0.07, 0.9);
+  addBlast(out, sr, rng, 0, 1800, 250, 0.03, 0.06, 0.7);
+  const bp = new Biquad(sr).bandpass(3000, 1);
+  for (let i = 0; i < out.length; i++) out[i] += bp.run(rng.next() * 2 - 1) * ad(i / sr - 0.02, 0.02, 0.12) * 0.25;
+  fadeOut(out, sr, 0.08);
+  return normalize(out, 0.8);
+}
+
 /** Render one variant of a recipe as mono samples at `sr`. The same (recipe, variant) always gives the same sound. */
 export function synthesize(recipe: Recipe, variant: number, sr: number): Float32Array {
   const rng = new Rng(`${recipe}:${variant}`);
@@ -368,5 +396,7 @@ export function synthesize(recipe: Recipe, variant: number, sr: number): Float32
     case 'fuse': return fuse(rng, sr);
     case 'flap': return flap(rng, sr);
     case 'sparkle': return sparkle(rng, sr);
+    case 'sandToss': return sandToss(rng, sr);
+    case 'sandThud': return sandThud(rng, sr);
   }
 }

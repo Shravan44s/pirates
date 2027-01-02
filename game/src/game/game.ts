@@ -403,11 +403,7 @@ export class Game implements Tickable {
       islands.warm(landing.pos.x, landing.pos.z);
       const pos = landing.pos.clone().addScaledVector(landing.inland, 4);
       const yaw = Math.atan2(landing.inland.x, landing.inland.z);
-      const up = hud.get().owned?.upgrades;
-      land.spawnPlayer(pos, yaw, { variant: 'captain', seed: this.p.captain, upgrades: {
-        blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0,
-        musket: up?.musket ?? 0, blunderbuss: up?.blunderbuss ?? 0, grenades: up?.grenades ?? 0,
-      } });
+      land.spawnPlayer(pos, yaw, { variant: 'captain', seed: this.p.captain, upgrades: this.captainUpgrades() });
       if (!island.port) land.placeTraps(island, `${island.id}:${this.p.day}`, 2 + Math.floor(island.danger / 2));
       land.setCameraActive(true);
       this.landing = { island, pos: landing.pos.clone(), inland: landing.inland.clone() };
@@ -416,7 +412,7 @@ export class Game implements Tickable {
       // There is always a fight going on ashore: the operation's defenders, or Armada men and rivals at each other's throats.
       const opHere = this.op && this.op.island === island.id ? this.op : null;
       if (!island.port && (this.w.coop?.canSpawnWorld() ?? true)) { this.startBattle(island, opHere); this.guardsSpawned = true; }
-      else land.spawnCrew(this.w.engine.quality.tier === 'low' ? 2 : 4, 1 + Math.floor((up?.crew ?? 0) / 2));
+      else land.spawnCrew(this.w.engine.quality.tier === 'low' ? 2 : 4, 1 + Math.floor((hud.get().owned?.upgrades?.crew ?? 0) / 2));
       this.p.island = island.id;
       this.setMode('land');
       hud.toast(`Ashore on ${island.name}`, 'info');
@@ -1228,9 +1224,18 @@ export class Game implements Tickable {
     const ns = this.spawnShip(hud.get().owned?.ship ?? s.cls);
     ns.anchored = this.mode !== 'sea';
     if (this.mode !== 'sea') this.w.naval.setControlsEnabled(false);
-    const up = hud.get().owned?.upgrades;
-    this.w.land.player?.setUpgrades({ blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0 });
+    this.w.land.player?.setUpgrades(this.captainUpgrades());
     void this.save(true);
+  }
+
+  /** The captain's shipyard levels for the land player. All of them: leaving one out after a purchase in port would
+   *  take the musket or the powder bombs out of his hands until the next landing. */
+  private captainUpgrades() {
+    const up = hud.get().owned?.upgrades;
+    return {
+      blade: up?.blade ?? 0, pistol: up?.pistol ?? 0, vitality: up?.vitality ?? 0,
+      musket: up?.musket ?? 0, blunderbuss: up?.blunderbuss ?? 0, grenades: up?.grenades ?? 0,
+    };
   }
 
   private applySettings(s: Record<string, number | boolean | string>) {

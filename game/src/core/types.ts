@@ -113,6 +113,7 @@ export type VfxKind =
   | 'splinters' // wood chunks from a hull hit
   | 'sparks' // sword clash, metal hit
   | 'dirt' // digging
+  | 'sand' // a shovel load of sand: small clumps and a fine sheet, thrown along `velocity` (or `dir`), landing on `floor`
   | 'dust' // footstep puff, landing
   | 'coins' // golden glints bursting from a chest
   | 'sparkle' // jewels twinkling over an open chest (gem-coloured glints that rise and wink out)
@@ -125,6 +126,8 @@ export interface VfxOptions {
   scale?: number;
   color?: THREE.Color;
   count?: number;
+  /** Ground height under the effect, where solid bits come to rest (default: just below `pos`). */
+  floor?: number;
 }
 
 export interface VfxHandle {
