@@ -54,9 +54,10 @@ export function ShipPicker() {
   ];
   return (
     <div className="glass w-full rounded-xl p-5 sm:p-7 md:w-[460px]">
-      <div className="flex flex-wrap gap-1.5">
+      {/* A segmented switch: five equal cells in one row, three and two on a phone, never a ragged wrap. */}
+      <div className="grid grid-cols-3 gap-1 rounded-md bg-white/[0.04] p-1 ring-1 ring-white/[0.06] sm:grid-cols-5">
         {SHIP_ORDER.map((k) => (
-          <button key={k} onClick={() => setId(k)} className={`engraved-label rounded px-3 py-1.5 text-[12px] transition-colors ${k === id ? 'bg-parchment text-ink' : 'bg-white/[0.05] text-parchment/70 hover:text-parchment'}`}>
+          <button key={k} onClick={() => setId(k)} aria-pressed={k === id} className={`engraved-label truncate rounded px-1 py-2 text-[11px] tracking-[0.1em] transition-colors ${k === id ? 'bg-parchment text-ink' : 'text-parchment/70 hover:bg-white/[0.05] hover:text-parchment'}`}>
             {SHIPS[k].name}
           </button>
         ))}
@@ -97,7 +98,7 @@ export function MapCard() {
       <motion.div whileHover={{ rotate: 0, scale: 1.02 }} initial={{ rotate: -3 }} animate={{ rotate: -3 }} transition={{ type: 'spring', stiffness: 120, damping: 16 }} className="drop-shadow-[0_30px_50px_rgba(0,0,0,.6)]">
         <TreasureParchment map={sampleTreasureMap(found)} className="h-auto w-full" />
       </motion.div>
-      <button onClick={() => setFound((f) => !f)} className="btn-ghost mx-auto mt-5 flex h-10 px-5 text-[12px]">
+      <button onClick={() => setFound((f) => !f)} className="btn-ghost mx-auto mt-5 flex h-10 w-fit px-5 text-[12px]">
         <Icon name="shovel" size={16} /> {found ? 'Bury it again' : 'Dig here'}
       </button>
     </div>

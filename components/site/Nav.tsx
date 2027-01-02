@@ -31,7 +31,7 @@ export function Nav() {
       className={`fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)] transition-colors duration-500 ${solid ? 'border-b border-white/[0.06] bg-ink/75 backdrop-blur-xl' : ''}`}
     >
       <div className={`mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-5 transition-[height] duration-500 sm:px-10 lg:px-16 ${solid ? 'h-14' : 'h-16 sm:h-20'}`}>
-        <Link href="/" className="group flex items-center gap-2.5" aria-label="Pirates: The Drowned Crown, home">
+        <Link href="/" className="group flex h-10 items-center gap-2.5" aria-label="Pirates: The Drowned Crown, home">
           <img src="/emblem.svg" alt="" width={32} height={32} className="h-8 w-8 transition-transform duration-700 group-hover:rotate-[20deg]" />
           <span className="headline text-[22px] tracking-[0.06em] text-parchment">Pirates</span>
         </Link>
@@ -45,7 +45,7 @@ export function Nav() {
               {l.label}
             </Link>
           ))}
-          <Link href="/guide" aria-label="How to play" className="engraved-label px-2 text-[12px] text-parchment/75 lg:hidden">Guide</Link>
+          <Link href="/guide" aria-label="How to play" className="engraved-label flex h-10 items-center px-3 text-[12px] text-parchment/75 lg:hidden">Guide</Link>
           <Link href="/play" className="btn-gold ml-2 h-10 px-5 text-[13px]">Play free</Link>
         </nav>
       </div>

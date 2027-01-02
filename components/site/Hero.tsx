@@ -46,7 +46,8 @@ export function Hero({ missions }: { missions: number }) {
           <Rise delay={0.5} className="text-gilt">Crown</Rise>
         </h1>
         <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: glide, delay: 1 }} className="mt-5 font-engraved text-[clamp(1.35rem,3.2vw,2.3rem)] font-bold uppercase leading-[1.05] tracking-[0.04em] text-parchment">
-          Sail. Fight. Dig. <span className="text-gold-bright">Become the Pirate King.</span>
+          {/* The gold half never splits: on a phone it takes the second line whole. */}
+          Sail. Fight. Dig. <span className="whitespace-nowrap text-gold-bright">Become the Pirate King.</span>
         </motion.p>
         <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, ease: glide, delay: 1.15 }} className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-parchment/80 sm:text-[17px]">
           Captain your own ship across eight islands and blast the Iron Armada at sea. Then row ashore, fight, follow treasure maps and dig up the gold before Admiral Hale does.

@@ -21,14 +21,17 @@ export function Progression() {
             job board. Beat the chapter&apos;s boss to unlock new weapons, ships and waters.
           </p>
         </Rise>
-        <ol className="mt-12 grid gap-px overflow-hidden rounded-xl bg-white/[0.08] md:grid-cols-5">
+        {/* Two across on tablets (the fifth spans the row), five on a wide screen; there, titles and lines keep two lines'
+            room so the Islands / Boss / Unlocks rows line up across the cards. The number is a watermark in the corner. */}
+        <ol className="mt-12 grid gap-px overflow-hidden rounded-xl bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-5">
           {ACTS.map((a, i) => (
-            <Rise key={a.n} delay={i * 0.07} className="h-full">
-              <li className="group relative flex h-full flex-col bg-ink p-6 transition-colors hover:bg-[#0d1116]">
-                <span className="headline text-[64px] leading-none text-white/[0.07] transition-colors group-hover:text-gold/20">{a.n}</span>
-                <h3 className="headline -mt-6 text-[30px] text-parchment">{a.title}</h3>
-                <p className="mt-1 text-[13.5px] text-parchment/60">{a.sub}</p>
-                <dl className="mt-5 space-y-2.5 text-[13px]">
+            <Rise key={a.n} delay={i * 0.07} className="h-full sm:last:col-span-2 lg:last:col-span-1">
+              <li className="group relative flex h-full flex-col overflow-hidden bg-ink p-6 transition-colors hover:bg-[#0d1116]">
+                <span aria-hidden className="headline pointer-events-none absolute -top-1 right-3 text-[96px] leading-none text-white/[0.05] transition-colors group-hover:text-gold/15">{a.n}</span>
+                <p className="engraved-label relative text-[11px] text-gold-bright/80">Chapter {a.n}</p>
+                <h3 className="headline relative mt-2 text-[30px] text-parchment lg:min-h-[2lh]">{a.title}</h3>
+                <p className="relative mt-1.5 text-[13.5px] leading-snug text-parchment/60 lg:min-h-[2lh]">{a.sub}</p>
+                <dl className="relative mt-5 space-y-2.5 text-[13px]">
                   <div><dt className="engraved-label text-[10px] text-parchment/45">Islands</dt><dd className="text-parchment/85">{a.islands.map(islandName).join(' · ')}</dd></div>
                   <div><dt className="engraved-label text-[10px] text-coral">Boss</dt><dd className="font-semibold text-parchment">{a.boss}</dd></div>
                   <div><dt className="engraved-label text-[10px] text-gold-bright">Unlocks</dt><dd className="text-parchment/85">{a.unlock}</dd></div>

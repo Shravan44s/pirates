@@ -60,7 +60,8 @@ export function Panel({ id, n, kicker, title, body, kind, img, video, position, 
           </Rise>
           {facts && (
             <Rise delay={0.24}>
-              <ul className="mt-7 grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-8">
+              {/* Always two by two: a wrapping row left one fact alone on a second line at some widths. */}
+              <ul className="mt-7 grid w-fit grid-cols-2 gap-x-6 gap-y-3 sm:gap-x-10">
                 {facts.map((f) => (
                   <li key={f.label} className="flex items-center gap-2.5 text-[13px] font-semibold text-parchment/85">
                     {f.icon && <span className="text-gold-bright">{f.icon}</span>}
