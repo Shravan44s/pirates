@@ -38,6 +38,13 @@ const NPC_SHOT = 0.2;
 /** Colliders of the captain's own crew: the captain's controller walks through them, so they never shove him about. */
 export const FRIENDLY_COLLIDERS = new Set<number>();
 
+/** Where the i-th crewman falls in behind the captain: [metres behind, metres to the side (+ = his left)]. */
+export function followSlot(i: number): [number, number] {
+  const r = Math.floor(i / 2), side = i % 2 ? 1 : -1;
+  // First pair at his shoulders, later pairs out wide so none stands between the camera and him.
+  return [1.3 + r * 1.5, (1.8 + r * 1.6) * side];
+}
+
 export type Mode = 'idle' | 'alert' | 'fight' | 'retreat' | 'follow' | 'down' | 'dead';
 export type Act = 'none' | 'attack' | 'aim' | 'reload' | 'block' | 'stagger' | 'knocked';
 
@@ -95,6 +102,11 @@ export class Npc implements Fighter {
   private goal = new THREE.Vector3();
   private avoid = new THREE.Vector2();
   private friendly = -1;
+  /**
+   * Carrying the captain's chest to the boat with a mate: the lead heads for `to`, the other keeps to his right.
+   * Porters ignore fights (the captain guards them) and put the chest down if either goes down.
+   */
+  porter: { to: THREE.Vector3; lead: Npc | null; mate: Npc | null } | null = null;
   private actT = 0;
   private thinkT: number;
   private coolT = 0;
@@ -213,6 +225,7 @@ export class Npc implements Fighter {
   /** Slow decisions, a few times a second: perception and targets. */
   private think(squad: Squad) {
     const me = this.pos;
+    if (this.porter) return;
     if (this.mode === 'idle' || this.mode === 'follow') {
       const f = squad.spot(this);
       if (f) { this.target = f; this.alarm(squad); }
@@ -244,6 +257,7 @@ export class Npc implements Fighter {
 
   /** What to do this step when not in the middle of an action; returns the wanted speed. */
   private decide(dt: number, squad: Squad): number {
+    if (this.porter) return this.porterStep(dt);
     const st = this.stats, t = this.target;
     switch (this.mode) {
       case 'idle': {
@@ -260,12 +274,18 @@ export class Npc implements Fighter {
       case 'follow': {
         const L = squad.leader;
         if (!L) return 0;
-        // Fall in behind the captain, spread to the sides.
+        // Fall in behind the captain in a chevron that widens with each row, leaving the camera's line clear.
         const crew = squad.npcs.filter((n) => n.team === 'crew');
-        const i = crew.indexOf(this), side = i % 2 ? 1 : -1, row = 2.2 + Math.floor(i / 2) * 1.6;
-        this.goal.set(L.pos.x - Math.sin(L.yaw) * row + Math.cos(L.yaw) * 1.5 * side, 0, L.pos.z - Math.cos(L.yaw) * row - Math.sin(L.yaw) * 1.5 * side);
+        const i = crew.indexOf(this), [row, lat] = followSlot(i);
+        this.goal.set(L.pos.x - Math.sin(L.yaw) * row + Math.cos(L.yaw) * lat, 0, L.pos.z - Math.cos(L.yaw) * row - Math.sin(L.yaw) * lat);
         const d = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
-        return d < 0.8 ? 0 : clamp(d * 1.4, 1.2, st.speed * 1.6);
+        if (d < 0.8) {
+          // In place: keep watch outward, each man to his own side.
+          _d.subVectors(this.pos, L.pos).setY(0);
+          if (_d.lengthSq() > 0.01) this.faceTo(_a.copy(this.pos).add(_d), dt, 2.5);
+          return 0;
+        }
+        return clamp(d * 1.4, 1.2, st.speed * 1.6);
       }
       case 'alert':
         this.waitT -= dt;
@@ -519,6 +539,31 @@ export class Npc implements Fighter {
     return 0;
   }
 
+  /** Porter: run the chest to the boat side by side (see `porter`). */
+  private porterStep(dt: number): number {
+    const P = this.porter!;
+    if (!P.lead) {
+      this.goal.copy(P.to);
+      const d = Math.hypot(P.to.x - this.pos.x, P.to.z - this.pos.z);
+      if (d < 0.4) return 0;
+      // Slow down if the mate has fallen behind; otherwise a good trot (the captain runs at 4.6, sprints at 7).
+      const gap = P.mate ? P.mate.pos.distanceTo(this.pos) : 0;
+      return gap > 2.4 ? 1.2 : Math.min(4.2, d * 1.5);
+    }
+    const L = P.lead, fx = Math.sin(L.yaw), fz = Math.cos(L.yaw);
+    this.goal.set(L.pos.x - fz * 1.0, 0, L.pos.z + fx * 1.0);
+    this.faceTo(_v.set(this.pos.x + fx, 0, this.pos.z + fz), dt, 10);
+    const d = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
+    return d < 0.12 ? 0 : clamp(d * 5, 0.6, 5.6);
+  }
+
+  /** Hands on a chest (or off it). */
+  setPorter(p: Npc['porter']) {
+    this.porter = p;
+    this.char.carrying = !!p;
+    if (p) { this.target = null; this.mode = 'follow'; this.act = 'none'; this.squad?.release(this); this.holster(); }
+  }
+
   private faceTo(p: THREE.Vector3, dt: number, rate: number) {
     this.yaw = dampAngle(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z), rate, dt);
   }
@@ -531,7 +576,7 @@ export class Npc implements Fighter {
     let wx = speed > 0 ? dx * speed : 0, wz = speed > 0 ? dz * speed : 0;
     // Separation.
     for (const o of squad.everyone) {
-      if (o === this || !o.alive) continue;
+      if (o === this || !o.alive || (this.porter && (o === this.porter.lead || o === this.porter.mate))) continue;
       const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z;
       // The captain gets more room from his own crew, so they walk round him instead of into him.
       const room = this.team === 'crew' && o === squad.leader ? 1.8 : 1.1;

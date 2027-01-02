@@ -110,6 +110,8 @@ export class Land implements Tickable {
     this.hunt = new Hunt({ engine, vfx, audio, ground: this.ground, dig: this.dig, player: () => this.player });
     this.dig.onChestOpened = (id) => { this.hunt.chestOpened(id); this.onChestOpened?.(id); };
     this.dig.onCarryChanged = (on) => this.onCarryChanged?.(on);
+    this.dig.onLift = (at) => this.assignPorters(at);
+    this.dig.portersAt = (out) => this.chestBetweenPorters(out);
     this.traps = new Traps({
       scene: engine.scene, physics: engine.physics, vfx, audio, combat: this.combat, ground: this.ground, water: this.water, material: assets.prop,
       player: () => this.player, onHazard: (h) => this.onHazard?.(h),
@@ -287,6 +289,7 @@ export class Land implements Tickable {
     this.squad.fixed(dt);
     this.hunt.fixed(dt);
     this.dig.fixed(dt);
+    this.tickPorters();
     for (const s of this.skirmishes) s.fixed(dt);
     this.traps.fixed(dt);
   }
@@ -325,6 +328,84 @@ export class Land implements Tickable {
       const dx = n.pos.x - cam.x, dz = n.pos.z - cam.z, dy = n.pos.y + 1.1 - cam.y;
       n.char.root.visible = dx * dx + dz * dz + dy * dy * 0.5 > 1.4 * 1.4;
     }
+  }
+
+  // ---------------------------------------------------------------- the crew carry the chest
+
+  /** Where the boat waits on the beach (set by the game on landing); the porters run the chest there. */
+  boatAt: THREE.Vector3 | null = null;
+  /** Fired when the crew have loaded the chest into the boat. */
+  onChestAboard: (() => void) | null = null;
+  private porters: { lead: Npc; mate: Npc; stage: 'fetch' | 'carry'; chest: THREE.Vector3 } | null = null;
+
+  /** Two crewmen near the chest take it to the boat; false if there aren't two to spare (the captain carries it). */
+  private assignPorters(at: THREE.Vector3, within = 150) {
+    if (!this.boatAt) return false;
+    const free = this.squad.npcs
+      .filter((n) => n.team === 'crew' && n.alive && !n.porter && n.pos.distanceTo(at) < within)
+      .sort((a, b) => a.pos.distanceTo(at) - b.pos.distanceTo(at));
+    if (free.length < 2) return false;
+    const [lead, mate] = free;
+    const chest = at.clone();
+    lead.setPorter({ to: chest.clone(), lead: null, mate });
+    mate.setPorter({ to: chest.clone(), lead, mate: null });
+    this.porters = { lead, mate, stage: 'fetch', chest };
+    hud.toast(`${free.length > 2 ? 'Two of the crew' : 'Your crew'} will run the chest to the boat. You're free!`, 'loot', 4000);
+    return true;
+  }
+
+  private handT = 0;
+  private tickPorters() {
+    const P = this.porters;
+    // Still carrying it yourself (no crew were free): hand it over as soon as two of them are at your side.
+    if (!P && this.dig.phase === 'carried' && this.player && (this.handT += 1 / 60) > 1) {
+      this.handT = 0;
+      this.dig.handOff((at) => this.assignPorters(at, 8));
+    }
+    if (!P) return;
+    const gone = (n: Npc) => !n.alive || !this.squad.npcs.includes(n);
+    if (this.dig.phase !== 'porters') { this.endPorters(); return; }
+    if (gone(P.lead) || gone(P.mate)) {
+      // One is down: the chest goes down on the sand, to be picked up again (by the captain, or handed to others).
+      const a = gone(P.lead) ? P.mate : P.lead;
+      this.dig.dropAt(P.stage === 'carry' ? a.pos.clone() : P.chest, a.yaw);
+      hud.toast('A porter is down: the chest is on the sand! Pick it up (E).', 'warn', 4000);
+      this.endPorters();
+      return;
+    }
+    if (P.stage === 'fetch') {
+      // Both at the chest: lift and go.
+      if (P.lead.pos.distanceTo(P.chest) < 1.8 && P.mate.pos.distanceTo(P.chest) < 2.2) {
+        P.stage = 'carry';
+        P.lead.porter!.to.copy(this.boatAt!);
+      }
+      return;
+    }
+    if (Math.hypot(P.lead.pos.x - this.boatAt!.x, P.lead.pos.z - this.boatAt!.z) < 2.5) {
+      this.dig.release();
+      this.endPorters();
+      this.o.audio.play('coins', { pos: this.boatAt! });
+      hud.toast('The chest is in the boat!', 'loot', 3500);
+      this.onChestAboard?.();
+    }
+  }
+
+  private endPorters() {
+    const P = this.porters;
+    if (!P) return;
+    for (const n of [P.lead, P.mate]) if (this.squad.npcs.includes(n)) n.setPorter(null);
+    this.porters = null;
+  }
+
+  /** The chest rides between the porters' hands (null while they are still walking to it). */
+  private chestBetweenPorters(out: THREE.Vector3): number | null {
+    const P = this.porters;
+    if (!P || P.stage !== 'carry') return null;
+    P.lead.char.handsPoint(out);
+    P.mate.char.handsPoint(_v);
+    out.add(_v).multiplyScalar(0.5);
+    out.y -= 0.2;
+    return P.lead.yaw;
   }
 
   private drawNpcGuns() {

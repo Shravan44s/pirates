@@ -371,11 +371,12 @@ export class Game implements Tickable {
       if (!island.port) land.placeTraps(island, `${island.id}:${this.p.day}`, 2 + Math.floor(island.danger / 2));
       land.setCameraActive(true);
       this.landing = { island, pos: landing.pos.clone(), inland: landing.inland.clone() };
+      land.boatAt = landing.pos.clone().addScaledVector(landing.inland, 1.5);
       this.guardsSpawned = false;
       // There is always a fight going on ashore: the operation's defenders, or Armada men and rivals at each other's throats.
       const opHere = this.op && this.op.island === island.id ? this.op : null;
       if (!island.port && (this.w.coop?.canSpawnWorld() ?? true)) { this.startBattle(island, opHere); this.guardsSpawned = true; }
-      else land.spawnCrew(2, 1 + Math.floor((up?.crew ?? 0) / 2));
+      else land.spawnCrew(this.w.engine.quality.tier === 'low' ? 2 : 4, 1 + Math.floor((up?.crew ?? 0) / 2));
       this.p.island = island.id;
       this.setMode('land');
       hud.toast(`Ashore on ${island.name}`, 'info');
@@ -387,7 +388,7 @@ export class Game implements Tickable {
   private returnToShip() {
     this.transition(() => {
       const { land } = this.w;
-      if (land.dig.carrying) { land.dig.release(); hud.toast('Chest stowed in the hold', 'loot'); }
+      if (land.dig.carrying || land.dig.phase === 'porters') { land.dig.release(); hud.toast('Chest stowed in the hold', 'loot'); }
       this.enterSea();
     });
   }
@@ -525,7 +526,7 @@ export class Game implements Tickable {
       const pl = land.player;
       if (!pl || !this.landing || !pl.alive) return null;
       if (Math.hypot(pl.pos.x - this.landing.pos.x, pl.pos.z - this.landing.pos.z) < 10) {
-        return { text: land.dig.carrying ? 'Row the chest back to the ship' : 'Return to the ship', go: () => this.returnToShip() };
+        return { text: land.dig.carrying ? 'Row the chest back to the ship' : land.dig.phase === 'porters' ? 'Return to the ship (the crew bring the chest)' : 'Return to the ship', go: () => this.returnToShip() };
       }
       return null;
     }
@@ -681,12 +682,16 @@ export class Game implements Tickable {
       .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
     const near = camps[0] && Math.hypot(camps[0].x - at.x, camps[0].z - at.z) < 140 ? camps[0].clone()
       : at.clone().addScaledVector(this.landing?.inland ?? new THREE.Vector3(0, 0, 1), 40);
-    const g = op?.guards, up = hud.get().owned?.upgrades, crew = Math.min(4, 2 + Math.floor((up?.crew ?? 0) / 2));
-    if (g && g.kind === 'pirate') land.startSkirmish(near, { rivals: Math.min(6, g.count), marines: Math.min(4, 2 + lvl), crew, level: g.level });
-    else if (g) land.startSkirmish(near, { marines: Math.min(8, g.count), officer: g.kind === 'officer' || g.count >= 4, rivals: 2 + Math.floor(lvl / 2), crew, level: g.level });
-    else land.startSkirmish(near, { marines: Math.min(8, 2 + lvl), rivals: Math.min(6, 2 + Math.floor(lvl / 2)), crew, level: lvl });
-    const far = camps.find((c) => Math.hypot(c.x - near.x, c.z - near.z) > 70);
-    if (far && lvl >= 2) land.startSkirmish(far.clone(), { marines: 2 + Math.floor(lvl / 2), rivals: 2 + Math.floor(lvl / 2), crew: 0, level: lvl, cover: false });
+    // Bigger fights on stronger machines: `k` scales the extra men (phones on the low tier keep the old numbers).
+    const tier = this.w.engine.quality.tier, k = tier === 'low' ? 0 : tier === 'medium' ? 1 : 2;
+    const g = op?.guards, up = hud.get().owned?.upgrades, crew = Math.min(4 + k, 3 + k + Math.floor((up?.crew ?? 0) / 2));
+    if (g && g.kind === 'pirate') land.startSkirmish(near, { rivals: Math.min(6 + k, g.count + k), marines: Math.min(4 + k, 2 + lvl + k), crew, level: g.level });
+    else if (g) land.startSkirmish(near, { marines: Math.min(8 + k, g.count + k), officer: g.kind === 'officer' || g.count >= 4, rivals: 2 + k + Math.floor(lvl / 2), crew, level: g.level });
+    else land.startSkirmish(near, { marines: Math.min(8 + k, 2 + lvl + k), rivals: Math.min(6 + k, 2 + k + Math.floor(lvl / 2)), crew, level: lvl });
+    // A second fight further inland (from danger 1 on good machines), and a third camp on the most dangerous islands.
+    const far = camps.filter((c) => Math.hypot(c.x - near.x, c.z - near.z) > 70);
+    if (far[0] && lvl >= (k ? 1 : 2)) land.startSkirmish(far[0].clone(), { marines: 2 + Math.floor(lvl / 2) + (k ? 1 : 0), rivals: 2 + Math.floor(lvl / 2) + (k ? 1 : 0), crew: 0, level: lvl, cover: false });
+    if (far[1] && k && lvl >= 3) land.startSkirmish(far[1].clone(), { marines: 2 + Math.floor(lvl / 2), rivals: 2, crew: 0, level: lvl, cover: false });
     this.combatT = 20;
   }
 

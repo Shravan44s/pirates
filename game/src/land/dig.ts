@@ -17,7 +17,7 @@ import { propGeometry } from './gear';
 import type { Player } from './player';
 import { keepGBuffer } from '../render/shared';
 
-export type DigPhase = 'none' | 'buried' | 'rising' | 'closed' | 'opening' | 'carried' | 'dropped';
+export type DigPhase = 'none' | 'buried' | 'rising' | 'closed' | 'opening' | 'carried' | 'dropped' | 'porters';
 export type Prompt = { text: string; action?: 'interact'; hold?: boolean; progress?: number } | null;
 
 const DIG_TIME = 5.5, REACH = 1.7, HOLE_R = 0.95, RINGS = 7, SEGS = 28;
@@ -40,6 +40,12 @@ export class Dig {
   prompt: Prompt = null;
   onChestOpened: ((siteId: string) => void) | null = null;
   onCarryChanged: ((on: boolean) => void) | null = null;
+  /**
+   * The chest is lifted (out of the hole, or off the sand): return true if the crew take it to the boat, false and the
+   * captain carries it himself. The game sets this; `portersAt` then says where the chest rides while they carry it.
+   */
+  onLift: ((at: THREE.Vector3) => boolean) | null = null;
+  portersAt: ((out: THREE.Vector3) => number | null) | null = null;
   /** A treasure hunt hides the spot until the player's search finds it (see hunt.ts). */
   hidden = false;
   /** How close the player must stand to dig (wider once a search has found the spot). */
@@ -193,8 +199,7 @@ export class Dig {
           hud.set({ cinematic: false });
           p.locked = false;
           this.onChestOpened?.(this.site.id);
-          this.setCarry(p, true);
-          this.phase = 'carried';
+          this.lift(p);
         }
         break;
       }
@@ -202,10 +207,38 @@ export class Dig {
         const c = this.chest.root.position;
         const close = Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < 1.4;
         if (close && !p.carrying) this.prompt = { text: 'Pick up the chest', action: 'interact' };
-        if (close && !p.carrying && input.consume('interact')) { p.face(c); this.setCarry(p, true); this.phase = 'carried'; }
+        if (close && !p.carrying && input.consume('interact')) { p.face(c); this.lift(p); }
         break;
       }
     }
+  }
+
+  /** Crew take the chest if they can, else the captain. */
+  private lift(p: Player) {
+    if (this.onLift?.(this.chest.root.position)) { this.phase = 'porters'; this.chest.root.visible = true; return; }
+    this.setCarry(p, true);
+    this.phase = 'carried';
+  }
+
+  /** The captain hands the chest he carries to the crew: it goes down at his feet and they pick it up. */
+  handOff(at: (out: THREE.Vector3) => boolean) {
+    const p = this.player();
+    if (this.phase !== 'carried' || !p) return false;
+    const x = p.pos.x + Math.sin(p.yaw) * 0.7, z = p.pos.z + Math.cos(p.yaw) * 0.7;
+    this.chest.root.position.set(x, this.s.ground(x, z), z);
+    if (!at(this.chest.root.position)) return false;
+    this.setCarry(p, false);
+    this.chest.root.rotation.set(0, p.yaw, 0);
+    this.phase = 'porters';
+    return true;
+  }
+
+  /** The porters set the chest down (one fell): it waits on the sand to be picked up. */
+  dropAt(at: THREE.Vector3, yaw: number) {
+    if (this.phase !== 'porters') return;
+    this.phase = 'dropped';
+    this.chest.root.position.set(at.x, this.s.ground(at.x, at.z), at.z);
+    this.chest.root.rotation.set(0, yaw, 0);
   }
 
   private open(p: Player) {
@@ -290,6 +323,10 @@ export class Dig {
       const k = 1 - Math.pow(1 - this.rise, 3);
       this.chest.root.position.y = g - 0.6 + k * 0.62;
       this.chest.root.rotation.z = Math.sin(time * 9) * 0.03 * (1 - k);
+    }
+    if (this.phase === 'porters') {
+      const yaw = this.portersAt?.(_v);
+      if (yaw !== null && yaw !== undefined) { this.chest.root.position.copy(_v); this.chest.root.rotation.set(0, yaw, 0); }
     }
     if (this.phase === 'carried' && p) {
       // In the arms, in front of the chest, lid up.

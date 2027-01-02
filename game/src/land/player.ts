@@ -26,7 +26,7 @@ import { weaponAt } from '../story/data';
 import { FRIENDLY_COLLIDERS } from './enemies';
 
 const RADIUS = 0.32, HALF = 0.55, GRAVITY = 18, JUMP = 5.6;
-const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 1.35, SWIM = 2.4;
+const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 2.6, SWIM = 2.4;
 /** How far an attack press looks for someone to lock on to, and the distance a cut lands from. */
 const LOCK_RANGE = 6, REACH = 1.55;
 /** The combo: clip, speed, when the next press may chain (progress), damage, and what the blow does. */

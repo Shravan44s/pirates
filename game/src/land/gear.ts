@@ -34,6 +34,19 @@ export interface GearSpec {
   shovel?: boolean;
   lantern?: boolean;
   bomb?: boolean;
+  /** Waistcoat over the shirt in this colour (hex), brass buttons down the front; `vestTrim` adds gold lace. */
+  vest?: number;
+  vestTrim?: boolean;
+  /** White lace jabot at the throat. */
+  cravat?: boolean;
+  /** Wide leather strap over the right shoulder to the left hip, with a brass buckle. */
+  baldric?: boolean;
+  /** Gold hoop in one ear (1) or both (2). */
+  earrings?: 1 | 2;
+  /** The broad pirate belt with a big square buckle. */
+  wideBelt?: boolean;
+  /** Gold buttons down the coat front. */
+  coatButtons?: boolean;
 }
 
 /** Bone indices the gear needs, by name, plus every bone's rest (bind) matrix. */
@@ -63,7 +76,12 @@ export function buildGear(spec: GearSpec, fit: BodyFit, rig: RigInfo) {
   const beltY = rig.rest[rig.index.spine_01].elements[13] - 0.065;
   if (spec.coat) coatSkirt(b, fit, beltY, !!spec.coatTrim);
   if (spec.sash) sash(b, fit, beltY);
-  if (spec.belt) belt(b, fit, beltY, spec.sash ? 0.02 : 0.006);
+  if (spec.vest !== undefined) vest(b, fit, beltY, spec.vest, !!spec.vestTrim);
+  if (spec.cravat) cravat(b, fit, beltY);
+  if (spec.baldric) baldric(b, fit, beltY);
+  if (spec.coat && spec.coatButtons) coatButtons(b, fit, beltY);
+  if (spec.earrings) earrings(b, fit, head, spec.earrings);
+  if (spec.belt) belt(b, fit, beltY, spec.sash ? 0.02 : 0.006, spec.wideBelt ? 1.6 : 1);
   if (spec.crossBelts) crossBelts(b, fit, beltY);
   if (spec.epaulettes) epaulettes(b, fit);
   const pelvis = rig.index.pelvis;
@@ -247,10 +265,11 @@ function waistRing(fit: BodyFit, n: number, y: number, half: number, off: number
   return { pts, outs, ups: pts.map(() => V(0, 1, 0)) };
 }
 
-function belt(b: GeoBuilder, fit: BodyFit, y: number, off: number) {
-  const w = waistRing(fit, 32, y, 0.03, off);
-  b.add(band(w.pts, w.outs, w.ups, 0.045, 0.007, true), new THREE.Matrix4(), SURF.leather);
+function belt(b: GeoBuilder, fit: BodyFit, y: number, off: number, k = 1) {
+  const w = waistRing(fit, 32, y, 0.03 * k, off);
+  b.add(band(w.pts, w.outs, w.ups, 0.045 * k, 0.007, true), new THREE.Matrix4(), SURF.leather);
   const f = w.pts[0];
+  if (k > 1) { b.add(new THREE.BoxGeometry(0.1, 0.085, 0.008), M(f.x, f.y, f.z + 0.008), SURF.brass); b.add(new THREE.BoxGeometry(0.07, 0.058, 0.01), M(f.x, f.y, f.z + 0.011), SURF.leatherDark); return; }
   // Buckle: a brass frame and the tongue.
   const frame = new THREE.Shape();
   frame.moveTo(-0.032, -0.027); frame.lineTo(0.032, -0.027); frame.lineTo(0.032, 0.027); frame.lineTo(-0.032, 0.027); frame.lineTo(-0.032, -0.027);
@@ -277,6 +296,88 @@ function sash(b: GeoBuilder, fit: BodyFit, y: number) {
       pts.push(p); outs.push(V(Math.sin(aa), 0, Math.cos(aa))); ups.push(V(Math.cos(aa), 0, -Math.sin(aa)));
     }
     b.add(band(pts, outs, ups, 0.05, 0.004, false), new THREE.Matrix4(), SURF.cloth);
+  }
+}
+
+// ---------------------------------------------------------------- pirate finery
+
+/** Waistcoat: two front panels that wrap round to the back, a V-neck opening up towards the chest, and buttons. */
+function vest(b: GeoBuilder, fit: BodyFit, y: number, color: number, trim: boolean) {
+  const N = 22, R = 9, bottom = y - 0.07, S = { color, rough: 0.62 };
+  // Lower at the armpits than at the chest and back, so the arms never pass through it.
+  const top = (a: number) => y + 0.4 - 0.13 * Math.pow(Math.abs(Math.sin(a)), 2);
+  const open = (v: number) => 0.06 + 0.26 * Math.pow(v, 1.6);
+  for (const side of [1, -1]) {
+    const panel = sheet(N, R, (u, v, o) => {
+      const a = side * THREE.MathUtils.lerp(open(v), Math.PI, u);
+      const yy = THREE.MathUtils.lerp(bottom, top(a), v);
+      const r = fit.bandRadius(a, yy - 0.02, yy + 0.02) + 0.011 + (1 - v) * 0.006;
+      o.set(Math.sin(a) * r, yy, Math.cos(a) * r + fit.torsoZ);
+    });
+    if (side < 0) {
+      const idx = panel.getIndex()!;
+      for (let i = 0; i < idx.count; i += 3) { const t = idx.getX(i); idx.setX(i, idx.getX(i + 1)); idx.setX(i + 1, t); }
+      panel.computeVertexNormals();
+    }
+    b.add(thicken(panel, 0.005), new THREE.Matrix4(), S);
+    // Front edge: gold lace on a captain's, a darker piping on a sailor's.
+    const edge: THREE.Vector3[] = [];
+    for (let j = 0; j <= R; j++) {
+      const v = j / R, a = side * open(v), yy = THREE.MathUtils.lerp(bottom, top(a), v);
+      edge.push(fit.torsoPoint(a, yy, 0.0175 + (1 - v) * 0.006));
+    }
+    b.add(tube(edge, trim ? 0.0045 : 0.003, false, 5, R * 3), new THREE.Matrix4(), trim ? SURF.gold : SURF.leatherDark);
+  }
+  // Buttons on the left edge.
+  for (let i = 0; i < 5; i++) {
+    const v = 0.08 + i * 0.16, a = open(v) + 0.03, yy = THREE.MathUtils.lerp(bottom, top(a), v);
+    const p = fit.torsoPoint(a, yy, 0.019 + (1 - v) * 0.006);
+    b.add(new THREE.SphereGeometry(0.008, 8, 6), M(p.x, p.y, p.z, 0, 0, 0, 1, 1, 0.6), trim ? SURF.gold : SURF.brass);
+  }
+}
+
+/** Lace at the throat: three falling ruffles. */
+function cravat(b: GeoBuilder, fit: BodyFit, y: number) {
+  // A jabot: a small knot under the chin, then overlapping ruffles that widen as they fall.
+  const knot = fit.torsoPoint(0, y + 0.5, 0.012);
+  b.add(new THREE.SphereGeometry(0.02, 10, 8), M(knot.x, knot.y, knot.z, 0, 0, 0, 1.3, 0.9, 0.8), SURF.white);
+  for (let i = 0; i < 4; i++) {
+    const yy = y + 0.475 - i * 0.03, p = fit.torsoPoint(0, yy, 0.01 + i * 0.003);
+    const w = 0.024 + i * 0.007;
+    b.add(new THREE.ConeGeometry(w, 0.05, 12, 1, true), M(p.x, p.y - 0.01, p.z, -0.35, 0, 0, 1.25, 1, 0.55), SURF.white);
+  }
+}
+
+/** Sword strap: right shoulder, across the chest and back, to the left hip. */
+function baldric(b: GeoBuilder, fit: BodyFit, y: number) {
+  const top = 1.45 + (y - 1.0) * 0.6;
+  // Angles run continuously: up the back from the left hip, over the right shoulder (3PI/2), down the front to the left hip.
+  const path: [number, number][] = [[Math.PI - 0.75, y + 0.02], [Math.PI + 0.75, top - 0.1], [1.5 * Math.PI, top], [2 * Math.PI - 0.75, top - 0.1], [2 * Math.PI + 0.75, y + 0.02]];
+  const curve = new THREE.CatmullRomCurve3(path.map(([a, yy]) => V(a, yy, 0)));
+  const pts: THREE.Vector3[] = [], outs: THREE.Vector3[] = [], ups: THREE.Vector3[] = [];
+  const n = 40;
+  for (let i = 0; i <= n; i++) {
+    const q = curve.getPoint(i / n);
+    pts.push(fit.torsoPoint(q.x, q.y, 0.024)); outs.push(V(Math.sin(q.x), 0, Math.cos(q.x)));
+  }
+  for (let i = 0; i <= n; i++) ups.push(pts[Math.min(n, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize().cross(outs[i]).normalize());
+  b.add(band(pts, outs, ups, 0.065, 0.006, false), new THREE.Matrix4(), SURF.leather);
+  const c = curve.getPoint(0.72), p = fit.torsoPoint(c.x, c.y, 0.032);
+  b.add(new THREE.BoxGeometry(0.06, 0.07, 0.008), M(p.x, p.y, p.z, 0, c.x, 0.5), SURF.brass);
+}
+
+/** Gold buttons down both edges of the coat front, above the belt. */
+function coatButtons(b: GeoBuilder, fit: BodyFit, y: number) {
+  for (const s of [1, -1]) for (let i = 0; i < 4; i++) {
+    const p = fit.torsoPoint(s * 0.42, y + 0.08 + i * 0.075, 0.016);
+    b.add(new THREE.SphereGeometry(0.009, 8, 6), M(p.x, p.y, p.z, 0, 0, 0, 1, 1, 0.6), SURF.gold);
+  }
+}
+
+function earrings(b: GeoBuilder, fit: BodyFit, bone: number, n: 1 | 2) {
+  for (const s of n === 2 ? [1, -1] : [1]) {
+    const p = fit.headPoint(V(s, -0.55, -0.12), -0.004);
+    b.add(new THREE.TorusGeometry(0.013, 0.0022, 6, 16), M(p.x + s * 0.004, p.y - 0.018, p.z, 0, Math.PI / 2, 0), SURF.gold, { bone });
   }
 }
 

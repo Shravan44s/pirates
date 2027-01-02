@@ -52,17 +52,25 @@ export function dress(variant: Variant, seed: number | string, look = createLook
   switch (variant) {
     case 'captain':
     case 'captainF':
-      outfit = { sex: variant === 'captain' ? 'male' : 'female', parts: [...RANGER, ...BRACERS], hair: true, gear: { hat: 'tricornGold', feather: true, coat: true, coatTrim: true, sash: true, belt: true, sword: true, pistol: true, shovel: true, bomb: true } };
-      set(look.tints[0], [0x5c0e12]); set(look.tints[1], [0x2a1d14]); set(look.tints[2], [0x3a2616]); set(look.tints[3], [0x9a1a12]);
+      // Crimson long coat with gold lace and buttons over a gold waistcoat, lace at the throat, a baldric for the sword.
+      outfit = { sex: variant === 'captain' ? 'male' : 'female', parts: [...RANGER, ...BRACERS], hair: true, gear: {
+        hat: 'tricornGold', feather: true, coat: true, coatTrim: true, coatButtons: true, vest: 0x8a6420, vestTrim: true, cravat: true,
+        baldric: true, earrings: 1, sash: true, belt: true, wideBelt: true, sword: true, pistol: true, shovel: true, bomb: true,
+      } };
+      set(look.tints[0], [0x740c12]); set(look.tints[1], [0x17110d]); set(look.tints[2], [0x2e1c10]); set(look.tints[3], [0x1a1a1a]);
       look.leather.setRGB(0.55, 0.45, 0.4);
       break;
     case 'crew':
     case 'crewF': {
-      const headwear = rng.pick(['bandana', 'bandana', 'bare', 'tricorn'] as const);
-      outfit = {
-        sex: variant === 'crew' ? 'male' : 'female', parts: PEASANT, hair: headwear !== 'bandana',
-        gear: { bandana: headwear === 'bandana', hat: headwear === 'tricorn' ? 'tricorn' : 'none', eyepatch: variant === 'crew' && rng.chance(0.2), sash: rng.chance(0.7), belt: true, sword: true, pistol: rng.chance(0.4) },
-      };
+      // A few crew roles, each with its own look (a handful of outfits keeps the template count, and load hitches, low).
+      const role = rng.pick(['deckhand', 'deckhand', 'gunner', 'bosun', 'swab'] as const);
+      const male = variant === 'crew', pistol = rng.chance(0.4);
+      const VESTS = [0x5a1414, 0x1f3a2a, 0x1c2a4a];
+      const gear: GearSpec = role === 'deckhand' ? { bandana: true, sash: true, belt: true, earrings: 1, sword: true, pistol }
+        : role === 'gunner' ? { hat: 'none', vest: rng.pick(VESTS), wideBelt: true, belt: true, baldric: true, sword: true, pistol }
+        : role === 'bosun' ? { hat: 'tricorn', vest: rng.pick(VESTS), sash: true, belt: true, baldric: true, earrings: 2, sword: true, pistol: true }
+        : { bandana: true, eyepatch: male, wideBelt: true, belt: true, sash: true, sword: true, pistol };
+      outfit = { sex: male ? 'male' : 'female', parts: PEASANT, hair: !gear.bandana, gear };
       set(look.tints[0], [0xd8cfb8, 0xc9c2b0, 0x7d92a8, 0xa89a80, 0x9a4a3a, 0xb8a070]);
       set(look.tints[1], [0x5a4030, 0x2e3a50, 0x7a6448, 0x4a4a48, 0x3a2a20]);
       set(look.tints[3], [0x9a1a14, 0x1e3e8a, 0x2a5a30, 0x181818, 0xb08a20, 0x6a1a5a]);
@@ -75,17 +83,21 @@ export function dress(variant: Variant, seed: number | string, look = createLook
       look.leather.setRGB(0.3, 0.29, 0.29);
       break;
     case 'officer':
-      outfit = { sex: 'male', parts: RANGER, hair: true, gear: { hat: 'tricornGold', epaulettes: true, sash: true, belt: true, coat: true, coatTrim: true, sword: true, pistol: true } };
+      outfit = { sex: 'male', parts: RANGER, hair: true, gear: { hat: 'tricornGold', epaulettes: true, sash: true, belt: true, coat: true, coatTrim: true, coatButtons: true, cravat: true, sword: true, pistol: true } };
       set(look.tints[0], [0x141f4a]); set(look.tints[1], [0xe8e4d8]); set(look.tints[2], [0x141414]); set(look.tints[3], [0xa0141a]);
       look.leather.setRGB(0.28, 0.27, 0.27);
       break;
     case 'rival':
     case 'rivalF': {
-      const hood = rng.chance(0.35);
+      // Cut-throats: hooded skirmishers, or coats and waistcoats with stolen gold.
+      const hood = rng.chance(0.3), coat = !hood && rng.chance(0.55);
       outfit = {
         sex: variant === 'rival' ? 'male' : 'female',
         parts: hood ? [...RANGER, ['Ranger_Head_Hood', 0], ['Ranger_Acc_Pauldron', 2]] : [...RANGER, ['Ranger_Body_Belts', 2]],
-        hair: !hood, gear: { hat: hood ? 'none' : rng.pick(['tricorn', 'none'] as const), bandana: false, eyepatch: rng.chance(0.3), sash: rng.chance(0.6), belt: true, coat: rng.chance(0.5), sword: true, pistol: true },
+        hair: !hood, gear: {
+          hat: hood ? 'none' : rng.pick(['tricorn', 'none'] as const), bandana: false, eyepatch: rng.chance(0.3), sash: true, belt: true, wideBelt: !coat,
+          coat, coatButtons: coat, vest: coat ? rng.pick([0x3a0a0a, 0x2a1a30]) : undefined, baldric: !hood, earrings: hood ? undefined : 2, sword: true, pistol: true,
+        },
       };
       set(look.tints[0], [0x1c1c1c, 0x1e3a24, 0x3a1010, 0x2c2238]);
       set(look.tints[1], [0x1e1812, 0x2a2420, 0x3a3028]);

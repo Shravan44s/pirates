@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { angleDiff } from '../core/math';
 import { hostile, type Fighter, type Team } from './combat';
-import { Npc, type NpcKind, type SquadServices } from './enemies';
+import { Npc, followSlot, type NpcKind, type SquadServices } from './enemies';
 
 const TOKENS = 2;
 /** Seconds between shots that may really hit the captain. */
@@ -60,10 +60,10 @@ export class Squad {
       const p = new THREE.Vector3(center.x + Math.cos(a) * r, 0, center.z + Math.sin(a) * r);
       if (kind === 'crew' && this.leader) {
         // Fall in behind the captain (as they will when following), or at his side if the sea is behind him.
-        const L = this.leader, side = i % 2 ? 1 : -1, row = 2.2 + Math.floor(i / 2) * 1.6;
+        const L = this.leader, n0 = this.npcs.filter((n) => n.team === 'crew').length, [row, lat] = followSlot(n0);
         const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw);
-        p.set(L.pos.x - fx * row + fz * 1.5 * side, 0, L.pos.z - fz * row - fx * 1.5 * side);
-        if (this.s.water(p.x, p.z) - this.s.ground(p.x, p.z) > 0.2) p.set(L.pos.x + fx * 0.6 + fz * (1.8 + row * 0.5) * side, 0, L.pos.z + fz * 0.6 - fx * (1.8 + row * 0.5) * side);
+        p.set(L.pos.x - fx * row + fz * lat, 0, L.pos.z - fz * row - fx * lat);
+        if (this.s.water(p.x, p.z) - this.s.ground(p.x, p.z) > 0.2) p.set(L.pos.x + fx * 0.6 + fz * (lat + row * 0.5 * Math.sign(lat)), 0, L.pos.z + fz * 0.6 - fx * (lat + row * 0.5 * Math.sign(lat)));
       }
       out.push(this.spawnAt(p, kind, level, Math.floor(center.x * 13 + center.z)));
     }
