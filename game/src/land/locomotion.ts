@@ -47,14 +47,19 @@ export function inWindow(p: number, a: number, b: number) {
 }
 
 /**
- * Measures a foot-locked cycle from samples of both feet at K evenly spaced phases. A foot is in stance while the lower
- * of its heel and ball is within `tol` of the lowest it gets; the stride is minus the slope of the forward position of
- * whichever of the two is on the ground, against phase (the median over the stance, so the heel-to-ball hand-over does
- * not count). The window is the longest run of stance samples, wrapping round the end of the cycle.
+ * Measures a foot-locked cycle from samples of both feet at K evenly spaced phases. The stride is minus the slope of
+ * the forward position of whichever of heel and ball is on the ground, against phase (the median over the stance, so
+ * the heel-to-ball hand-over does not count). A foot is surely down while the lower of its heel and ball is within
+ * `tol` of the lowest it gets (the longest such run, wrapping round the end of the cycle); the window then grows at
+ * both ends while the foot is still within `reach` of the ground and moving back at about the stride rate, because a
+ * clip adapted to another body sinks its soles by different depths through the stance.
  */
-export function fitGait(feet: FootSample[][], tol = 0.02): GaitFit {
+export function fitGait(feet: FootSample[][], tol = 0.02, reach = 0.045): GaitFit {
   const slopes: number[] = [];
-  const stance: [number, number][] = [];
+  const runs: [number, number][] = [];
+  // How far a foot moves back (m per cycle) from sample a to b, measured on the point that is lower at `at`.
+  const back = (a: FootSample, b: FootSample, at: FootSample, K: number) =>
+    -(at.ballY <= at.heelY ? b.ballZ - a.ballZ : b.heelZ - a.heelZ) * K;
   for (const f of feet) {
     const K = f.length;
     const low = f.map((s) => Math.min(s.heelY, s.ballY));
@@ -69,16 +74,33 @@ export function fitGait(feet: FootSample[][], tol = 0.02): GaitFit {
       if (n > best) { best = n; bestStart = i; }
     }
     if (best === 0 && down.every(Boolean)) best = K;
-    stance.push([bestStart / K, (bestStart + best) / K]);
+    runs.push([bestStart, best]);
     for (let n = 0; n < best - 1; n++) {
-      const a = f[(bestStart + n) % K], b = f[(bestStart + n + 1) % K];
-      const onBall = a.ballY <= a.heelY;
-      const dz = onBall ? b.ballZ - a.ballZ : b.heelZ - a.heelZ;
-      slopes.push(-dz * K);
+      const a = f[(bestStart + n) % K];
+      slopes.push(back(a, f[(bestStart + n + 1) % K], a, K));
     }
   }
   slopes.sort((a, b) => a - b);
   const stride = slopes.length ? slopes[Math.floor(slopes.length / 2)] : 0;
+  const stance = feet.map((f, i): [number, number] => {
+    const K = f.length, y = (s: FootSample) => Math.min(s.heelY, s.ballY), min = Math.min(...f.map(y));
+    const moving = (r: number) => r > 0.5 * stride && r < 1.5 * stride;
+    let [start, n] = runs[i];
+    if (stride > 0 && n > 0) {
+      while (n < K) {
+        const c = f[(start + K - 1) % K], a = f[start % K];
+        if (y(c) >= min + reach || !moving(back(c, a, c, K))) break;
+        start--; n++;
+      }
+      while (n < K) {
+        const a = f[(start + n - 1 + K) % K], c = f[(start + n + K) % K];
+        if (y(c) >= min + reach || !moving(back(a, c, c, K))) break;
+        n++;
+      }
+    }
+    const a = (((start % K) + K) % K) / K;
+    return [a, a + n / K];
+  });
   const duty = stance.reduce((s, w) => s + (w[1] - w[0]), 0) / Math.max(1, stance.length);
   return { stride, duty, stance };
 }
@@ -86,11 +108,16 @@ export function fitGait(feet: FootSample[][], tol = 0.02): GaitFit {
 /** A locomotion cycle the blend can use: its ground speed as built and what fitGait measured on this body. */
 export interface GaitClip { speed: number; fit: GaitFit }
 
-/** Weights of idle and the moving cycles (in the order given), the phase rate (cycles/s) and each foot's stance share. */
-export interface Blend { idle: number; w: number[]; rate: number; stance: [number, number] }
+/**
+ * Weights of idle and the moving cycles (in the order given), the phase rate (cycles/s), each foot's stance share
+ * (0..1: how planted the moving cycles hold it) and its swing arc (0..1: a half sine over its time in the air).
+ */
+export interface Blend { idle: number; w: number[]; rate: number; stance: [number, number]; swing: [number, number] }
 
 /** Slowest step (cycles/s) of a walk that shortens towards a stop: real walkers shorten the stride and slow the step. */
 const MIN_CADENCE = 0.55;
+/** Below this weight of the moving cycles the legs barely move: both feet count as planted. */
+const STAND_SHARE = 0.15;
 
 /**
  * Blends a speed-sorted set of foot-locked cycles at ground speed `v` and phase `phase`:
@@ -99,11 +126,14 @@ const MIN_CADENCE = 0.55;
  *    planted all the way down to a stop instead of skating;
  *  - between two cycles, weights are linear in speed; above the last, the last alone;
  *  - the phase rate is the speed over the blended stride (idle adds none), so planted feet stay put.
- * The stance share of each foot (0..1) is what the pose of that foot is worth as planted: idle counts as planted.
+ * Stance and swing follow the moving cycles' windows, not idle: a slow walk half blended with idle still lifts one foot
+ * while the other stands.
  */
-export function gaitBlend(v: number, phase: number, gaits: GaitClip[]): Blend {
+export function gaitBlend(v: number, phase: number, gaits: readonly GaitClip[], out: Blend = { idle: 0, w: [], rate: 0, stance: [0, 0], swing: [0, 0] }): Blend {
   const n = gaits.length;
-  const w = new Array<number>(n).fill(0);
+  const w = out.w;
+  w.length = n;
+  w.fill(0);
   let idle = 0;
   const g0 = gaits[0];
   const s0 = Math.max(0.05, g0.fit.stride);
@@ -125,13 +155,24 @@ export function gaitBlend(v: number, phase: number, gaits: GaitClip[]): Blend {
   let stride = 0;
   for (let i = 0; i < n; i++) stride += w[i] * gaits[i].fit.stride;
   const rate = stride > 1e-4 ? Math.max(0, v) / stride : 0;
-  const stance: [number, number] = [idle, idle];
-  for (let i = 0; i < n; i++) {
-    if (w[i] <= 0) continue;
-    const s = gaits[i].fit.stance;
-    for (let f = 0; f < 2; f++) if (s[f] && inWindow(phase, s[f][0], s[f][1])) stance[f] += w[i];
+  const stance = out.stance, swing = out.swing, moving = 1 - idle;
+  stance[0] = stance[1] = swing[0] = swing[1] = 0;
+  if (moving < STAND_SHARE) stance[0] = stance[1] = 1;
+  else {
+    for (let i = 0; i < n; i++) {
+      if (w[i] <= 0) continue;
+      const s = gaits[i].fit.stance, k = w[i] / moving;
+      for (let f = 0; f < 2; f++) {
+        if (!s[f]) continue;
+        const [a, b] = s[f];
+        if (inWindow(phase, a, b)) stance[f] += k;
+        else swing[f] += k * Math.sin(Math.PI * Math.min(1, ((((phase - b) % 1) + 1) % 1) / Math.max(1e-3, 1 - (b - a))));
+      }
+    }
   }
-  return { idle, w, rate, stance };
+  out.idle = idle;
+  out.rate = rate;
+  return out;
 }
 
 /**

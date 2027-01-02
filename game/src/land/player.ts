@@ -336,6 +336,8 @@ export class Player implements Fighter {
     this.lastYaw = this.yaw;
     c.combatState = this.state === 'stagger' ? 'hit' : this.state === 'attack' || this.state === 'lunge' ? 'attack'
       : this.blocking ? 'block' : gun?.reloading ? 'reload' : this.aimingGun ? 'aim' : this.focus ? 'alert' : 'idle';
+    // Aiming or guarding keeps the chest on the camera: the legs step sideways or backwards under it.
+    c.strafe = this.aimingGun || this.blocking;
   }
 
   private moveBody(dt: number, vx: number, vz: number) {

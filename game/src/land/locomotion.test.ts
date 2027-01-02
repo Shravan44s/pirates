@@ -57,6 +57,21 @@ describe('fitGait', () => {
       expect(Math.abs(((fit.stance[1][0] - 0.5 + 1) % 1))).toBeLessThan(2 / 64);
     }
   });
+
+  it('keeps the whole stance of a clip adapted to another body, whose soles sink mid-stance', () => {
+    for (const [stride, duty] of [[1.5, 0.55], [3.0, 0.27]]) {
+      const feet = cycle(stride, duty);
+      feet.forEach((f, i) => f.forEach((s, k) => {
+        const q = (k / f.length - i * 0.5 + 1) % 1;
+        const sink = q < duty ? 0.03 * Math.sin((Math.PI * q) / duty) : 0;
+        s.heelY -= sink;
+        s.ballY -= sink;
+      }));
+      const fit = fitGait(feet);
+      expect(fit.stride).toBeCloseTo(stride, 2);
+      expect(Math.abs(fit.duty - duty)).toBeLessThan(2 / 64);
+    }
+  });
 });
 
 const fitOf = (stride: number, duty: number) => ({ stride, duty, stance: [[0, duty], [0.5, 0.5 + duty]] as [number, number][] });
@@ -94,12 +109,23 @@ describe('gaitBlend', () => {
     }
   });
 
-  it('counts idle as planted and follows each cycle\'s stance windows', () => {
+  it('follows each cycle\'s stance windows and counts a figure standing still as planted', () => {
     const b = gaitBlend(4.0, 0.1, GAITS);
     expect(b.stance[0]).toBeCloseTo(1, 6);
     expect(b.stance[1]).toBeCloseTo(0, 6);
     const still = gaitBlend(0, 0.3, GAITS);
     expect(still.stance).toEqual([1, 1]);
+    expect(still.swing).toEqual([0, 0]);
+  });
+
+  it('lifts the swinging foot of a slow walk half blended with idle', () => {
+    // Walk stance windows: left [0, 0.55), right [0.5, 1.05). At 0.78 the left foot is half way through its swing.
+    const slow = gaitBlend(0.5, 0.775, GAITS);
+    expect(slow.idle).toBeGreaterThan(0.3);
+    expect(slow.stance[0]).toBeCloseTo(0, 6);
+    expect(slow.swing[0]).toBeCloseTo(1, 6);
+    expect(slow.stance[1]).toBeCloseTo(1, 6);
+    expect(slow.swing[1]).toBeCloseTo(0, 6);
   });
 });
 

@@ -1,19 +1,23 @@
 /**
  * One animated pirate. Owns a clone of a template (shared geometry, own bones), an AnimationMixer, and a small layered
  * animation controller:
- *   base layer    locomotion blend space (idle / walk / jog / sprint, foot-locked and phase-synced by ground speed),
- *                 air (jump start, fall, land), swim, carry, or a one-shot action (slash, roll, dig, chest open ...),
- *                 all crossfaded by weight;
+ *   base layer    locomotion blend space (idle / walk, march or chest-carrying walk / jog / sprint: foot-locked cycles
+ *                 phase-synced by ground speed, with each cycle's stride measured on this body), air (jump start,
+ *                 fall, land), swim, or a one-shot action (slash, roll, dig, chest open ...), all crossfaded by weight;
  *   upper layers  sampled after the mixer and blended onto the spine and arms only: a held pose (pistol aim with pitch,
  *                 cutlass guard, carrying) and a one-shot flinch or reload;
- *   post          foot planting on slopes (hips drop, two-bone leg IK, feet tilt to the ground) and a head look-at.
+ *   post          the legs turned towards the way of travel when the chest faces elsewhere (aiming, guarding:
+ *                 sidesteps and backpedals), feet locked to the ground while planted and stepping when the body
+ *                 turns on the spot (land/feet.ts), hips dropped and legs bent to slopes, and a head look-at.
  * Far away it updates less often, skips IK and hides the small meshes.
  */
 import * as THREE from 'three/webgpu';
-import { clamp, damp, smoothstep } from '../core/math';
+import { angleDiff, clamp, damp, dampAngle, smoothstep } from '../core/math';
 import { GAITS, LOOPS, UPPER, type ClipName } from './clips';
+import { Feet } from './feet';
 import { GearSlot, type GearSlotName } from './gear';
-import { solveTwoBone, rotateWorld } from './ik';
+import { rotateWorld } from './ik';
+import { fitGait, gaitBlend, strafeHips, type Blend, type FootSample, type GaitClip, type GaitFit } from './locomotion';
 import type { Look } from './materials';
 import type { Template } from './variants';
 import { Face } from './face';
@@ -44,13 +48,31 @@ interface UpperLayer {
   onDone?: () => void;
 }
 
-type Base = 'loco' | 'air' | 'swim' | 'carry' | 'action';
+type Base = 'loco' | 'air' | 'swim' | 'action';
+
+/** The ways of walking: the walk cycle the blend starts from (then jog and sprint). */
+type WalkSet = 'walk' | 'march' | 'carry';
+
+/** One body's locomotion as its clips really move its feet (measured once per body: the female clips are adapted). */
+interface BodyGait {
+  /** The heel and the tread of each foot (left, right) in the foot and ball bones' spaces. */
+  heel: [THREE.Vector3, THREE.Vector3];
+  tread: [THREE.Vector3, THREE.Vector3];
+  /** The figure's sideways axis in each foot bone's space (the foot's heading, whatever its pitch). */
+  side: [THREE.Vector3, THREE.Vector3];
+  fits: Partial<Record<ClipName, GaitFit>>;
+  /** The cycles blended by speed, slowest first, for each way of walking. */
+  sets: Record<WalkSet, GaitClip[]>;
+}
+const MEASURED = new WeakMap<object, BodyGait>();
 
 /** What a fighter is doing right now, for expressions and secondary motion (set by player.ts / enemies.ts). */
 export type CombatState = 'idle' | 'alert' | 'attack' | 'block' | 'aim' | 'fire' | 'reload' | 'hit' | 'down' | 'dead';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
+/** The walk cycles that can fill the blend's slowest slot. */
+const WALKS: ClipName[] = ['walk', 'march', 'carry'];
 
 export class Character {
   readonly root = new THREE.Group();
@@ -77,6 +99,11 @@ export class Character {
   cameraDistance = 0;
   /** Use the formal march instead of the walk (marines on patrol). */
   march = false;
+  /**
+   * The chest faces somewhere else than the way of travel (aiming, guarding, loading on the move): the legs turn
+   * towards the way of travel and backpedal when it is behind. Otherwise they only lead turns a little.
+   */
+  strafe = false;
 
   // ---- Combat state, written by the owner every step, read by face and secondary motion. ----
   /** What the fighter is doing (see CombatState). */
@@ -120,7 +147,7 @@ export class Character {
 
   private actions = new Map<ClipName, THREE.AnimationAction>();
   private base: Base = 'loco';
-  private weights: Record<Base, number> = { loco: 1, air: 0, swim: 0, carry: 0, action: 0 };
+  private weights: Record<Base, number> = { loco: 1, air: 0, swim: 0, action: 0 };
   private phase = 0;
   private locoSmooth = 0;
   private shot: OneShot | null = null;
@@ -129,8 +156,23 @@ export class Character {
   private hold: UpperLayer = { clip: null, time: 0, speed: 1, loop: true, weight: 0, target: 0, fade: 0.2, pitch: 0 };
   private react: UpperLayer = { clip: null, time: 0, speed: 1, loop: false, weight: 0, target: 0, fade: 0.08, pitch: 0 };
   private upperTracks = new Map<ClipName, { bone: THREE.Bone; w: number; interp: THREE.Interpolant }[]>();
-  private hipDrop = 0;
   private ikWeight = 0;
+  private readonly gait: BodyGait;
+  private readonly feet: Feet;
+  /** People who came into the world together do not breathe in step. */
+  private readonly idleRate = 0.9 + Math.random() * 0.2;
+  /** Every bone as the mixer last left it (see update()). */
+  private readonly mixed: { q: THREE.Quaternion; p: THREE.Vector3 }[];
+  private readonly blend: Blend = { idle: 1, w: [], rate: 0, stance: [1, 1], swing: [0, 0] };
+  /** How planted each foot's pose is this frame, and whether the figure stands (feet may step). */
+  private readonly stance: [number, number] = [1, 1];
+  private readonly swing: [number, number] = [0, 0];
+  private standing = true;
+  /** Which way the root travels (world yaw), whether the cycle plays backwards, and the legs' turn off the chest. */
+  private readonly lastRoot = new THREE.Vector3(NaN, 0, 0);
+  private travelYaw = 0;
+  private back = false;
+  private hips = 0;
   private headTurn = new THREE.Quaternion();
   private accum = 0;
   private frame = Math.floor(Math.random() * 8);
@@ -164,7 +206,62 @@ export class Character {
       this.actions.set(name, a);
     }
     this.restEye = tpl.eyeHeight;
+    let g = MEASURED.get(tpl.body);
+    if (!g) MEASURED.set(tpl.body, (g = this.measureGaits()));
+    this.gait = g;
+    const b = this.bones;
+    const leg = (s: 'l' | 'r', i: number) => ({ thigh: b[`thigh_${s}`], calf: b[`calf_${s}`], foot: b[`foot_${s}`], ball: b[`ball_${s}`], heel: g.heel[i], tread: g.tread[i], side: g.side[i] });
+    this.feet = new Feet([leg('l', 0), leg('r', 1)], b.pelvis, this.root);
+    this.mixed = this.skeleton.bones.map((bone) => ({ q: bone.quaternion.clone(), p: bone.position.clone() }));
+    const idle = this.actions.get('idle');
+    if (idle) idle.time = Math.random() * idle.getClip().duration;
     this.update(0);
+  }
+
+  /** Stride and stance of each locomotion cycle on this body (for tests and tuning). */
+  get gaitFits(): Readonly<Partial<Record<ClipName, GaitFit>>> { return this.gait.fits; }
+
+  /** A foot is stepping on the spot (turning in place, settling after a stop). */
+  get stepping() { return this.feet.stepping; }
+
+  /**
+   * Measures every foot-locked cycle on this body: the clip is sampled round its cycle and the soles tracked, which
+   * gives the stride the feet really cover (the female copies of the clips are shorter in the leg) and when each foot
+   * is down. Uses this figure's own mixer before it is first shown.
+   */
+  private measureGaits(): BodyGait {
+    const b = this.bones, sides = ['l', 'r'] as const;
+    this.model.updateMatrixWorld(true);
+    // Sole points in the rest pose, where the figure stands on y = 0 facing +Z.
+    const heel = sides.map((s) => { const f = b[`foot_${s}`], p = f.getWorldPosition(new THREE.Vector3()); return f.worldToLocal(p.set(p.x, 0, p.z - 0.07)); }) as [THREE.Vector3, THREE.Vector3];
+    const tread = sides.map((s) => { const k = b[`ball_${s}`], p = k.getWorldPosition(new THREE.Vector3()); return k.worldToLocal(p.set(p.x, 0, p.z + 0.02)); }) as [THREE.Vector3, THREE.Vector3];
+    const side = sides.map((s) => new THREE.Vector3(1, 0, 0).applyQuaternion(b[`foot_${s}`].getWorldQuaternion(_q).invert())) as [THREE.Vector3, THREE.Vector3];
+    for (const a of this.actions.values()) a.setEffectiveWeight(0);
+    const fits: Partial<Record<ClipName, GaitFit>> = {};
+    const K = 48, feet: FootSample[][] = [[], []];
+    for (const name of Object.keys(GAITS) as ClipName[]) {
+      const a = this.actions.get(name);
+      if (!a) continue;
+      a.setEffectiveWeight(1);
+      feet[0].length = feet[1].length = 0;
+      for (let k = 0; k < K; k++) {
+        a.time = (k / K) * a.getClip().duration;
+        this.mixer.update(0);
+        this.model.updateMatrixWorld(true);
+        sides.forEach((s, i) => {
+          _v.copy(heel[i]).applyMatrix4(b[`foot_${s}`].matrixWorld);
+          _v2.copy(tread[i]).applyMatrix4(b[`ball_${s}`].matrixWorld);
+          feet[i].push({ heelY: _v.y, heelZ: _v.z, ballY: _v2.y, ballZ: _v2.z });
+        });
+      }
+      a.setEffectiveWeight(0);
+      const fit = fitGait(feet);
+      // A cycle that does not measure like a walk keeps the numbers it was built with.
+      fits[name] = fit.stride > 0.3 && fit.duty > 0.08 ? fit : { stride: GAITS[name]!.stride, duty: 0.4, stance: [[0, 0.4], [0.5, 0.9]] };
+    }
+    const cycle = (n: ClipName): GaitClip => ({ speed: GAITS[n]!.speed, fit: fits[n]! });
+    const fast = [cycle('jog'), cycle('sprint')];
+    return { heel, tread, side, fits, sets: { walk: [cycle('walk'), ...fast], march: [cycle('march'), ...fast], carry: [cycle('carry'), ...fast] } };
   }
 
   get eyeHeight() { return this.restEye; }
@@ -292,7 +389,13 @@ export class Character {
     const step = this.accum;
     this.accum = 0;
     this.advance(step);
+    // The mixer only writes a bone whose animated value changed since its last write, so the layers laid over the
+    // mix below (upper body, hips, feet, look-at, lean) would pile up frame after frame on a bone that holds still in
+    // its clip: every frame starts again from the mixer's own pose.
+    const bones = this.skeleton.bones, mixed = this.mixed;
+    for (let i = 0; i < bones.length; i++) { bones[i].quaternion.copy(mixed[i].q); bones[i].position.copy(mixed[i].p); }
     this.mixer.update(step);
+    for (let i = 0; i < bones.length; i++) { mixed[i].q.copy(bones[i].quaternion); mixed[i].p.copy(bones[i].position); }
     this.applyUpper(this.hold, step);
     this.applyUpper(this.react, step);
     if (every <= 2 && this.root.parent) this.post(step);
@@ -302,7 +405,7 @@ export class Character {
 
   private advance(dt: number) {
     // Which base state the body wants.
-    let want: Base = this.swimming ? 'swim' : !this.grounded ? 'air' : this.carrying ? 'carry' : 'loco';
+    let want: Base = this.swimming ? 'swim' : !this.grounded ? 'air' : 'loco';
     if (this.shot) {
       const a = this.shot.action, dur = a.getClip().duration;
       const left = (dur - a.time) / Math.max(0.01, this.shot.speed);
@@ -326,39 +429,29 @@ export class Character {
     if (sum > 0) for (const k of Object.keys(this.weights) as Base[]) this.weights[k] /= sum;
     if (this.weights.action <= 0.001 && this.shot?.done) { this.shot.action.setEffectiveWeight(0); this.shot = null; this.fadeRate = 8; }
 
-    // Locomotion: phase-synced blend by ground speed.
-    const s = this.speed;
-    this.locoSmooth = damp(this.locoSmooth, s, 10, dt);
+    // Locomotion: foot-locked cycles blended by ground speed, phase-synced (left foot down at 0), advancing at the speed
+    // over the blended stride so planted feet stay put; backwards for a backpedal.
+    this.track(dt);
+    this.locoSmooth = damp(this.locoSmooth, this.speed, 10, dt);
     const v = this.locoSmooth;
-    const walkClip: ClipName = this.march ? 'march' : 'walk';
-    const W = GAITS[walkClip]!, J = GAITS.jog!, S = GAITS.sprint!;
-    let wi = 0, ww = 0, wj = 0, ws = 0;
-    if (v < W.speed) { ww = smoothstep(0.05, W.speed, v); wi = 1 - ww; }
-    else if (v < J.speed) { wj = (v - W.speed) / (J.speed - W.speed); ww = 1 - wj; }
-    else if (v < S.speed) { ws = (v - J.speed) / (S.speed - J.speed); wj = 1 - ws; }
-    else ws = 1;
-    const moving = ww + wj + ws;
-    const stride = moving > 0 ? (ww * W.stride + wj * J.stride + ws * S.stride) / moving : W.stride;
-    this.phase = (this.phase + (Math.max(v, 0) * dt) / stride) % 1;
-    const L = this.weights.loco, C = this.weights.carry, Sw = this.weights.swim, A = this.weights.air;
-    const set = (c: ClipName, w: number, phased = true) => {
+    const walkSet: WalkSet = this.carrying ? 'carry' : this.march ? 'march' : 'walk';
+    const bl = gaitBlend(v, this.phase, this.gait.sets[walkSet], this.blend);
+    this.phase = (((this.phase + (this.back ? -1 : 1) * bl.rate * dt) % 1) + 1) % 1;
+    const L = this.weights.loco, Sw = this.weights.swim, A = this.weights.air;
+    const set = (c: ClipName, w: number) => {
       const a = this.actions.get(c);
       if (!a) return;
       a.setEffectiveWeight(w);
-      if (phased && w > 0) { a.timeScale = 0; a.time = this.phase * a.getClip().duration; }
+      if (w > 0) { a.timeScale = 0; a.time = this.phase * a.getClip().duration; }
     };
-    // Idle is shared by locomotion and carrying (carry adds its arms with the upper layer).
-    const cw = smoothstep(0.05, GAITS.carry!.speed, v);
     const idleA = this.actions.get('idle')!;
-    idleA.timeScale = 1;
-    idleA.setEffectiveWeight(L * wi + C * (1 - cw));
-    set(walkClip, L * ww);
-    set(walkClip === 'walk' ? 'march' : 'walk', 0);
-    set('jog', L * wj);
-    set('sprint', L * ws);
-    const carry = this.actions.get('carry')!;
-    carry.setEffectiveWeight(C * cw);
-    if (C * cw > 0) { carry.timeScale = 0; carry.time = ((carry.time / carry.getClip().duration + (v * dt) / GAITS.carry!.stride) % 1) * carry.getClip().duration; }
+    idleA.timeScale = this.idleRate;
+    idleA.setEffectiveWeight(L * bl.idle);
+    for (const c of WALKS) set(c, c === walkSet ? L * bl.w[0] : 0);
+    set('jog', L * bl.w[1]);
+    set('sprint', L * bl.w[2]);
+    for (let f = 0; f < 2; f++) { this.stance[f] = L * bl.stance[f]; this.swing[f] = L * bl.swing[f]; }
+    this.standing = L > 0.9 && bl.idle > 0.9 && v < 0.25;
     // Swimming: idle tread vs stroke.
     const sw = smoothstep(0.2, 1.2, v);
     this.actions.get('swimIdle')!.setEffectiveWeight(Sw * (1 - sw));
@@ -376,7 +469,7 @@ export class Character {
       if (this.landT === 0) { land.reset(); land.time = 0.15; land.timeScale = 1.3; }
       this.landT += dt;
       const lw = this.landT < 0.08 ? this.landT / 0.08 : Math.max(0, 1 - (this.landT - 0.08) / 0.3);
-      land.setEffectiveWeight(lw * (L + C) * (1 - smoothstep(0.5, 3, v) * 0.6));
+      land.setEffectiveWeight(lw * L * (1 - smoothstep(0.5, 3, v) * 0.6));
       if (this.landT > 0.4) { this.landT = -1; land.setEffectiveWeight(0); }
     } else land.setEffectiveWeight(0);
     // The one-shot, and the distance it carries the body.
@@ -431,36 +524,45 @@ export class Character {
     return list;
   }
 
-  /** Foot planting and head look-at, after all animation layers. */
+  /**
+   * Which way the root travels (from how it moved: the same for the captain, the people and network figures) and how
+   * far the legs turn off the chest: towards the way of travel, backpedalling when that is behind a strafing figure.
+   */
+  private track(dt: number) {
+    const p = this.root.position;
+    const dx = p.x - this.lastRoot.x, dz = p.z - this.lastRoot.z, d = Math.hypot(dx, dz);
+    this.lastRoot.copy(p);
+    // First frame, or moved by a teleport: nothing planted stays planted.
+    if (!(d < 2)) { this.feet.reset(); return; }
+    if (dt > 0 && d > 0.2 * dt) this.travelYaw = dampAngle(this.travelYaw, Math.atan2(dx, dz), 14, dt);
+    let hips = 0;
+    if (this.locoSmooth > 0.35 && this.grounded && !this.swimming) {
+      const rel = angleDiff(this.root.rotation.y, this.travelYaw);
+      if (this.strafe) { const s = strafeHips(rel, this.back); this.back = s.back; hips = s.hips; }
+      else { this.back = false; hips = clamp(rel, -0.5, 0.5); }
+    } else if (this.locoSmooth < 0.15) this.back = false;
+    this.hips = damp(this.hips, hips, 9, dt);
+  }
+
+  /** Legs turned `a` radians about the up axis, the chest kept where it faced (the spine takes the turn back). */
+  private turnHips(a: number) {
+    const b = this.bones;
+    rotateWorld(b.pelvis, _q.setFromAxisAngle(_up, a));
+    rotateWorld(b.spine_01, _q.setFromAxisAngle(_up, -a * 0.3));
+    rotateWorld(b.spine_02, _q.setFromAxisAngle(_up, -a * 0.35));
+    rotateWorld(b.spine_03, _q.setFromAxisAngle(_up, -a * 0.35));
+  }
+
+  /** Legs and feet (hip turn, planting, steps, slopes) and the head look-at, after all animation layers. */
   private post(dt: number) {
     const b = this.bones;
     const planted = this.grounded && !this.swimming && this.base !== 'air';
     this.ikWeight = damp(this.ikWeight, planted && this.ground ? 1 : 0, 8, dt);
     this.model.updateMatrixWorld(true);
-    if (this.ikWeight > 0.01 && this.ground) {
-      const rootY = this.root.position.y;
-      const feet = [b.foot_l, b.foot_r];
-      const targets: THREE.Vector3[] = [];
-      let lowest = 0;
-      for (const f of feet) {
-        const p = f.getWorldPosition(new THREE.Vector3());
-        const g = this.ground(p.x, p.z);
-        const off = clamp(g - rootY, -0.45, 0.45);
-        lowest = Math.min(lowest, off);
-        targets.push(p.clone().setY(p.y + off));
-      }
-      // Drop the hips so the lower foot can reach; raise nothing (the capsule already stands on the higher ground).
-      this.hipDrop = damp(this.hipDrop, lowest * this.ikWeight, 12, dt);
-      if (this.hipDrop < -0.001) {
-        const pelvis = b.pelvis;
-        pelvis.parent!.getWorldQuaternion(_q).invert();
-        const s = pelvis.parent!.getWorldScale(_v3);
-        pelvis.position.add(_v.set(0, this.hipDrop / s.y, 0).applyQuaternion(_q));
-        pelvis.updateMatrixWorld(true);
-      }
-      solveTwoBone(b.thigh_l, b.calf_l, b.foot_l, targets[0], this.ikWeight);
-      solveTwoBone(b.thigh_r, b.calf_r, b.foot_r, targets[1], this.ikWeight);
-    }
+    const hips = this.hips * this.weights.loco;
+    if (Math.abs(hips) > 0.003) this.turnHips(hips);
+    if (this.ikWeight > 0.01 && this.ground) this.feet.solve(dt, this.ground, this.ikWeight, this.stance, this.swing, this.standing && !this.shot);
+    else this.feet.reset();
     // Head look-at, split between neck and head, limited to a comfortable cone.
     const head = b.Head, neck = b.neck_01;
     _q.identity();
