@@ -1,6 +1,7 @@
 /**
  * Cinematics bench: the whole world (as boot.ts builds it) plus the camera director.
- *   ?shot=intro|arrival|chest|sink|boss|victory   plays that sequence (loops it with ?loop=1)
+ *   ?shot=intro|arrival|chest|sink|boss|victory|quest|ashore   plays that sequence (loops it with ?loop=1)
+ *   &heading=0.9    the heading of the ship in the sea victory (the scene turns its cameras to the sun)
  *   ?island=<id>                                   for arrival (default ashfall)
  *   ?still=hero|sea|land|treasure|port|characters  stages a website still (cinema/media.ts)
  *   ?portrait=rook|mags|tamsin|isolde|hale         a 4:5 character portrait
@@ -23,12 +24,13 @@ import { Land } from '@game/land/land';
 import { hudStore } from '@game/ui-bridge/store';
 import type { Sequence } from '@game/cinema/director';
 import { Cinema } from '@game/cinema/cinema';
-import { stageShip } from '@game/cinema/world';
+import { deckAt, deckFigure, helmZ, stageShip } from '@game/cinema/world';
 import { introSequence } from '@game/cinema/intro';
 import { arrivalShot, bossIntro, chestShot, sinkShot, victoryShot } from '@game/cinema/moments';
 import { loadCharacterAssets } from '@game/land/assets';
 import { Chest } from '@game/land/chest';
-import { createCrewFigure } from '@game/land/crew';
+import { createCrewFigure, type CrewFigure } from '@game/land/crew';
+import type { Variant } from '@game/land/variants';
 import { HERO_LOOP, MEDIA, STILLS, heroLoop, portrait } from '@game/cinema/media';
 
 const vec = (s: string | null) => (s ? new THREE.Vector3(...s.split(',').map(Number)) : null);
@@ -122,18 +124,26 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
       cap.root.rotation.y = yaw;
       engine.scene.add(cap.root);
       engine.add(cap);
-      for (const [k, v, pose] of [[1, 'crew', 'cheer'], [-1, 'crewF', 'foldArms']] as const) {
+      const crew: { char: CrewFigure['char'] }[] = [];
+      for (const [k, v, pose] of [[1, 'crew', 'idle'], [-1, 'crewF', 'foldArms']] as const) {
         const side = new THREE.Vector3(-front.z, 0, front.x).multiplyScalar(k * 1.8).addScaledVector(front, 2.2).add(c);
         const f = await createCrewFigure(v, pose, { seed: `watch-${k}`, camera: engine.camera, ground });
         f.root.position.copy(side).setY(ground(side.x, side.z));
         f.root.rotation.y = Math.atan2(c.x - side.x, c.z - side.z);
         engine.scene.add(f.root);
         engine.add(f);
+        crew.push(f);
       }
       park(c);
       await wait(1);
-      setTimeout(() => { cap.setPose('chestOpen'); setTimeout(() => chest.setOpen(1), 700); }, 250);
-      return chestShot(w, c, at);
+      // As in the dig: the captain takes the lid, it comes up at 0.85 s, and closes 2.6 s later as the chest is lifted.
+      cap.setPose('chestOpen');
+      setTimeout(() => chest.setOpen(1), 850);
+      setTimeout(() => { chest.setOpen(0); cap.setPose('carry'); }, 3450);
+      return chestShot(w, c, at, {
+        hero: cap.char, crew: () => crew, opened: () => chest.isOpen,
+        title: 'Treasure!', sub: () => 'Doubloons x3: 1,200 gold, 2 jewels',
+      });
     },
     sink: async () => {
       const s = sail(OPEN.clone(), 0.6, 5);
@@ -153,10 +163,49 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
       return bossIntro(w, boss, 'Iron Sovereign');
     },
     victory: async () => {
+      // As Cinema.victory stages it: the captain at the wheel and two hands on deck, hidden until the scene starts.
+      // (In the game, characters have been on screen long before: here they stand in view while the camera waits.)
+      const s = sail(OPEN.clone(), Number(params.get('heading') ?? 0.9), 6);
+      park(s.position);
+      const z = helmZ(s) - 0.55, at = (x: number, zz: number) => new THREE.Vector3(x, deckAt(s, zz), zz);
+      const cast = await Promise.all([
+        deckFigure(w, s, 'captain', 'helm', at(0, z), 0, 'captain'),
+        deckFigure(w, s, 'crew', 'idle', at(1.1, -1.6), 0.3, 'rook'),
+        deckFigure(w, s, 'crewF', 'idle', at(-1, -0.6), -0.3, 'mags'),
+      ]);
+      engine.camera.position.copy(s.position).add(new THREE.Vector3(12, 6, 12));
+      engine.camera.lookAt(s.position);
+      await wait(1);
+      for (const a of cast) a.fig.root.visible = false;
+      return victoryShot(w, { ship: s, title: 'Chapter 1 complete', sub: 'Marooned', deck: { captain: cast[0], crew: cast.slice(1) } });
+    },
+    quest: async () => {
       const s = sail(OPEN.clone(), 0.9, 6);
       park(s.position);
       await wait(1);
-      return victoryShot(w, { ship: s, title: 'Victory', sub: 'Operation complete: Marooned' });
+      return victoryShot(w, { ship: s, short: true, title: 'A Port in the Storm', sub: 'Complete! 400 gold' });
+    },
+    ashore: async () => {
+      // The captain and two hands on the beach of Gull's Rest: the victory ashore.
+      const l = gulls.landings[0];
+      const c = l.pos.clone().addScaledVector(l.inland, 12);
+      const ground = (x: number, z: number) => islands.groundHeight(x, z);
+      c.y = ground(c.x, c.z);
+      const yaw = Math.atan2(-l.inland.x, -l.inland.z);
+      const fig = async (v: Variant, x: number, zz: number, seed: string) => {
+        const p = c.clone().add(new THREE.Vector3(x, 0, zz).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+        const f = await createCrewFigure(v, 'idle', { seed, camera: engine.camera, ground });
+        f.root.position.copy(p).setY(ground(p.x, p.z));
+        f.root.rotation.y = yaw;
+        engine.scene.add(f.root);
+        engine.add(f);
+        return f;
+      };
+      const cap = await fig('captain', 0, 0, 'captain');
+      const crew = [await fig('crew', 1.6, -1.8, 'rook'), await fig('crewF', -1.7, -1.4, 'mags')];
+      park(c);
+      await wait(1);
+      return victoryShot(w, { hero: cap.root, captain: cap.char, crew: () => crew, title: 'Chapter 1 complete', sub: 'Marooned' });
     },
   };
 
@@ -189,6 +238,8 @@ export default async function cinema(engine: Engine, params: URLSearchParams) {
   }
 
   const shot = params.get('shot');
+  // As the game does when play starts: every effect's shaders compiled long before the first scene needs them.
+  if (shot) cinema.prewarm();
   const log: string[] = [];
   const play = async (name: string) => {
     const make = stage[name];

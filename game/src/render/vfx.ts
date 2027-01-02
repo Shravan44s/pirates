@@ -27,6 +27,8 @@ interface Emitter {
 const WOOD = [new THREE.Color(0.36, 0.22, 0.12), new THREE.Color(0.5, 0.33, 0.18), new THREE.Color(0.62, 0.45, 0.27)];
 const DIRT = [new THREE.Color(0.2, 0.14, 0.08), new THREE.Color(0.28, 0.2, 0.12)];
 const GOLD = new THREE.Color(1, 1, 1);
+/** Sparkle colours: ruby, emerald, sapphire, diamond and gold. */
+const GEMS: [number, number, number][] = [[1, 0.12, 0.2], [0.2, 1, 0.45], [0.25, 0.45, 1], [0.9, 0.95, 1], [1, 0.8, 0.35]];
 
 export class Vfx implements VfxAPI, Tickable {
   /** Optional: splashes and explosions on the water also leave foam rings. */
@@ -91,6 +93,7 @@ export class Vfx implements VfxAPI, Tickable {
       case 'dirt': return this.dirt(pos, s, n);
       case 'dust': return this.dust(pos, s, n);
       case 'coins': return this.coinBurst(pos, s, n);
+      case 'sparkle': return this.sparkle(pos, s, n);
       case 'hit': return this.hit(pos, dir, s, n);
       case 'ember': return this.embers(pos, s, n(6));
     }
@@ -302,6 +305,18 @@ export class Vfx implements VfxAPI, Tickable {
     }
     for (let i = 0; i < n(10); i++) {
       this.glow.spawn({ x: p.x + this.r(-0.4, 0.4), y: p.y + this.r(0, 0.6), z: p.z + this.r(-0.4, 0.4), vy: this.r(0.3, 1), life: this.r(0.4, 1.2), size: this.r(0.2, 0.45) * s, r: 8, g: 6.5, b: 2.6, frame: GLOW.glint, fadeIn: 0.4 });
+    }
+  }
+
+  /** Jewels catching the light: gem-coloured glints over a spread of `s` metres that rise slowly and twinkle out. */
+  private sparkle(p: THREE.Vector3, s: number, n: (k: number) => number) {
+    for (let i = 0; i < n(14); i++) {
+      const [r, g, b] = GEMS[this.rng.int(0, GEMS.length - 1)];
+      const k = this.r(4, 9);
+      this.glow.spawn({
+        x: p.x + this.r(-0.5, 0.5) * s, y: p.y + this.r(-0.1, 0.35) * s, z: p.z + this.r(-0.5, 0.5) * s, vy: this.r(0.05, 0.35),
+        life: this.r(0.35, 1.1), size: this.r(0.07, 0.16) * s, r: r * k, g: g * k, b: b * k, frame: GLOW.glint, fadeIn: 0.45, drag: 1.5,
+      });
     }
   }
 

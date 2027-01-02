@@ -1,19 +1,24 @@
 /**
  * Short shots the game flow triggers at big moments. Each returns a Sequence for the director; cinema.ts plays them.
  *   arrivalShot   first approach to an island: a rising sweep from the ship to the island, its name as a title card
- *   chestShot     the lid comes up: a slow, low push-in with shallow focus and a golden flash
+ *   chestShot     the lid comes up (about 6 s): a low push-in as the lid opens in a golden flash, the gold and jewels
+ *                 sparkling, the captain's grin, then the crew cheering round him under the reward card
  *   sinkShot      an enemy ship goes down: a low, slow-motion three-quarter view from the water
  *   bossIntro     a named flagship appears: water-level hero angle, then a crane along her hull with a title card
- *   victoryShot   an operation won: a slow orbit round the ship (or the captain on foot) with a title card
+ *   victoryShot   an operation won: at sea the ship sails on at golden hour, flag flying and the crew cheering on deck
+ *                 (about 10 s); ashore the captain and crew cheer and the camera cranes up over the island. A short
+ *                 single-shot version marks a story operation done
  */
 import * as THREE from 'three/webgpu';
 import type { IslandInfo } from '../core/types';
 import type { Ship } from '../sea/ship';
 import { ISLANDS } from '../story/data';
-import type { Anchor, Sequence } from './director';
+import type { Character } from '../land/character';
+import type { Anchor, Caption, Sequence, Shot } from './director';
 import { anchorPos } from './director';
+import { gulls, type Flock } from './gulls';
 import { orbit } from './path';
-import { onShip, peakOf, shipFrame, type CinemaWorld } from './world';
+import { deckAt, deckFrame, helmZ, onShip, peakOf, saveSky, setSky, shipFrame, yawOf, type Actor, type CinemaWorld } from './world';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const GOLD = 0xffc46a;
@@ -49,31 +54,122 @@ export function arrivalShot(w: CinemaWorld, island: IslandInfo, from: Ship | THR
   };
 }
 
-/** The chest opening. `chest`: its position on the ground; `from`: where the captain stands (the camera keeps to one side). */
-export function chestShot(w: CinemaWorld, chest: THREE.Vector3, from?: THREE.Vector3): Sequence {
+/** A figure ashore the moments can direct: the captain, or a crewman following him. */
+export interface Performer {
+  char: Character;
+  alive?: boolean;
+  /** Carrying a chest to the boat (busy: no cheering). */
+  porter?: unknown;
+}
+
+export interface ChestOptions {
+  /** The captain (the land player): the close-up on his face, the grin. */
+  hero?: Character;
+  /** The crew ashore: they cheer in the wide shot. */
+  crew?: () => readonly Performer[];
+  /** Has the lid come up yet? The golden flash waits for it (default: at once). */
+  opened?: () => boolean;
+  /** The reward card, read when it comes up (the loot may still be on its way from the server). */
+  title?: Caption['title'];
+  sub?: Caption['sub'];
+  /** Hold the captain still for the scene (true) and free him after (false). */
+  lock?: (on: boolean) => void;
+}
+
+/**
+ * The chest opening. `chest`: its position on the ground; `from`: where the captain stands. Made to start as the
+ * captain takes hold of the lid: it comes up in the first shot, and by the last he has the chest and the crew cheer.
+ */
+export function chestShot(w: CinemaWorld, chest: THREE.Vector3, from?: THREE.Vector3, o: ChestOptions = {}): Sequence {
   const c = chest.clone();
   const front = from ? from.clone().sub(c).setY(0).normalize() : V(0, 0, 1);
   if (front.lengthSq() < 0.5) front.set(0, 0, 1);
-  // Low and three-quarters off the captain's side, so both the lid and his face are in view.
   const side = V(-front.z, 0, front.x);
-  const p = (dist: number, s: number, up: number) => c.clone().addScaledVector(front, dist).addScaledVector(side, s).setY(c.y + up);
+  /** A point by the chest: `f` metres towards the captain, `s` to his left, `up` above the chest's base. */
+  const p = (f: number, s: number, up: number) => c.clone().addScaledVector(front, f).addScaledVector(side, s).setY(c.y + up);
+  const gold = c.clone().setY(c.y + 0.34);
+  const head = () => (o.hero?.bones.Head ? o.hero.bones.Head.getWorldPosition(_head).add(_eyes) : _head.copy(p(0.75, 0, 1.15)));
+  let lidAt = -1, sparkT = 0, cheerT = 0;
+  const sparkle = (n: number, scale = 1) => w.vfx.emit('sparkle', gold, { scale, count: n });
+  const cheer = () => {
+    for (const n of o.crew?.() ?? []) {
+      if (n.alive === false || n.porter || n.char.isPlaying('cheer') || n.char.root.position.distanceTo(c) > 30) continue;
+      n.char.play('cheer', { fade: 0.25, speed: 0.85 + Math.random() * 0.3 });
+    }
+  };
+  /** Every shot: keep the captain still, and when the lid comes up, the flash, the jewels and the sparkle. */
+  const watch = (t: number, dt: number) => {
+    o.lock?.(true);
+    if (lidAt < 0 && (o.opened?.() ?? true)) {
+      lidAt = w.director.clock;
+      w.post?.flash(GOLD, 0.5);
+      sparkle(26, 1.3);
+      w.audio?.play('gem_sparkle', { pos: gold, volume: 0.8 });
+    }
+    // The jewels twinkle while the lid is up.
+    if (lidAt >= 0 && (o.opened?.() ?? t < 3) && (sparkT -= dt) <= 0) { sparkT = 0.28; sparkle(5); }
+  };
   return {
     skippable: true,
     blendOut: 1,
-    shots: [{
-      name: 'chest',
-      duration: 5,
-      blend: 0.6,
-      // From the chest's flank: push in on the gold, then drift up towards the captain standing over it.
-      cam: [p(-0.2, 2.8, 0.55), p(-0.05, 2.15, 0.7)],
-      look: [c.clone().setY(c.y + 0.3), c.clone().setY(c.y + 0.34), c.clone().addScaledVector(front, 0.35).setY(c.y + 0.7)],
-      lookDamp: 0,
-      fov: [38, 32],
-      focus: 'target',
-      handheld: 0.18,
-      flash: [{ at: 0.9, color: GOLD, amount: 0.45 }],
-      tick: (t) => { if (t > 0.9 && t < 0.92) w.vfx.emit('coins', c.clone().setY(c.y + 0.5), { scale: 1.2, count: 60 }); },
-    }],
+    teardown: () => o.lock?.(false),
+    shots: [
+      {
+        name: 'chest-lid',
+        duration: 1.6,
+        blend: 0.45,
+        // Low off the chest's flank, pushing in as the captain heaves the lid up into a burst of gold.
+        cam: [p(0.25, 1.7, 0.42), p(0.22, 1.36, 0.5)],
+        target: gold,
+        lookDamp: 0,
+        fov: [36, 31],
+        focus: 'target',
+        handheld: 0.15,
+        tick: watch,
+      },
+      {
+        name: 'chest-gold',
+        duration: 1.1,
+        // Over the rim, looking down into the hoard: coins and jewels winking in the light.
+        cam: [p(0.2, 0.78, 1.02), p(0.15, 0.62, 0.92)],
+        target: gold,
+        lookDamp: 0,
+        fov: [30, 26],
+        focus: 'target',
+        handheld: 0.1,
+        flash: [{ at: 0.45, color: GOLD, amount: 0.22 }],
+        tick: watch,
+      },
+      {
+        name: 'chest-hero',
+        duration: 1.2,
+        // The captain's face over the open lid, lit from below by the gold.
+        cam: [p(-0.3, 1.05, 0.72), p(-0.22, 0.95, 0.78)],
+        target: head,
+        lookDamp: 6,
+        fov: [32, 28],
+        focus: 'target',
+        handheld: 0.12,
+        enter: () => o.hero?.face.express('grin', 3),
+        tick: watch,
+      },
+      {
+        name: 'chest-crew',
+        duration: 2,
+        // From beyond the chest: the captain with his prize, the crew cheering round him, and the reward card.
+        cam: [p(-2.8, 2.3, 1.45), p(-3.2, 1.7, 1.75)],
+        target: p(0.8, 0, 0.95),
+        lookDamp: 3,
+        fov: [42, 46],
+        handheld: 0.2,
+        enter: () => { cheer(); w.audio?.play('crowd_cheer', { volume: 0.55 }); },
+        caption: o.title ? { title: o.title, sub: o.sub, at: 0.7 } : undefined,
+        tick: (t, dt) => {
+          watch(t, dt);
+          if ((cheerT -= dt) <= 0) { cheerT = 0.5; cheer(); }
+        },
+      },
+    ],
   };
 }
 
@@ -137,55 +233,209 @@ export function bossIntro(w: CinemaWorld, ship: Ship, name: string, sub?: string
 }
 
 export interface VictoryOptions {
-  /** Orbit the ship (at sea) ... */
+  /** At sea: the ship sails on at golden hour ... */
   ship?: Ship;
-  /** ... or a point / object on land (the captain). */
+  /** ... or ashore: a point / object where the captain stands. */
   hero?: Anchor;
-  title?: string;
-  sub?: string;
+  /** The captain on foot: he cheers in the close-up. */
+  captain?: Character;
+  /** The crew ashore: they cheer too. */
+  crew?: () => readonly Performer[];
+  title?: Caption['title'];
+  sub?: Caption['sub'];
+  /** Hold the captain still for the scene (true) and free him after (false). */
+  lock?: (on: boolean) => void;
+  /** People on deck at sea (staged by Cinema.victory before the scene, hidden until it starts). */
+  deck?: { captain?: Actor; crew?: Actor[] };
+  /** One shot (a story operation done) rather than the full scene (a chapter won). */
+  short?: boolean;
+  /** The captain's look seed, for the figure at the wheel. */
+  captainSeed?: string | number;
 }
 
-/** A slow, rising orbit round the winner with a title card. */
+/** The golden hour the sea victory is set in (the clock and weather go back afterwards, behind a dissolve). */
+const GOLDEN = 17.55;
+
+/** The winners: at sea the ship sailing into a golden sunset with the crew cheering on deck; ashore the crew cheering. */
 export function victoryShot(w: CinemaWorld, o: VictoryOptions = {}): Sequence {
   const title = o.title ?? 'Victory';
-  if (o.ship) {
-    const s = o.ship, L = s.design.L;
+  const caption = (at: number, until?: number): Caption => ({ title, sub: o.sub, at, until });
+  if (o.ship) return seaVictory(w, o.ship, o, caption);
+  return landVictory(w, o, caption);
+}
+
+/** Where the sun stands (horizontal) at an hour, by the environment's rule: known before the sky has caught up. */
+const sunToward = (hour: number) => { const a = ((hour - 6) / 12) * Math.PI; return V(Math.cos(a), 0, -0.34).normalize(); };
+
+function seaVictory(w: CinemaWorld, s: Ship, o: VictoryOptions, caption: (at: number, until?: number) => Caption): Sequence {
+  const { env } = w;
+  const L = s.design.L, d = deckAt(s, 0), hz = helmZ(s);
+  const restore = saveSky(env);
+  let flock: Flock | null = null;
+  const people = [o.deck?.captain, ...(o.deck?.crew ?? [])].filter((a): a is Actor => !!a);
+  const sun = sunToward(GOLDEN);
+  // Which way the low sun lies from the ship (whichever way she sails): the camera keeps it behind the sails, or
+  // behind the lens for faces.
+  const sunPort = () => { const y = yawOf(s); return sun.x * Math.cos(y) - sun.z * Math.sin(y) >= 0; };
+  const sunAhead = () => { const y = yawOf(s); return sun.x * Math.sin(y) + sun.z * Math.cos(y) > 0; };
+  // A frame turned towards the sun: keys at -z put the ship between the camera and the sunset.
+  const sunFrame = { origin: () => s.model.root.position, yaw: Math.atan2(sun.x, sun.z) };
+  let deckAhead = true;
+  const atHelm = onShip(s, V(0, d + 1.55, hz - 0.5)), amidships = onShip(s, V(0, d + 1.5, -1.1));
+  const begin = () => {
+    setSky(env, GOLDEN, 'clear');
+    for (const a of people) a.fig.root.visible = true;
+    // The hands cheer towards the lens of the deck shot (forward, or aft towards the captain).
+    deckAhead = sunAhead();
+    for (const a of o.deck?.crew ?? []) { if (!deckAhead) a.fig.root.rotation.y += Math.PI; a.cheer(); }
+    flock ??= gulls(w.engine, { center: () => _gc.copy(s.model.root.position), count: 7, radius: [12, 30], height: [10, 22], seed: 11 });
+    w.audio?.play('crowd_cheer', { volume: 0.5 });
+  };
+  const teardown = () => {
+    for (const a of people) a.dispose();
+    flock?.dispose();
+    flock = null;
+    restore();
+  };
+  if (o.short) {
     return {
-      skippable: true,
-      blendOut: 2,
+      skippable: true, dissolveOut: 1.1, teardown,
       shots: [{
-        name: 'victory',
-        duration: 6.5,
-        blend: 1,
-        frame: shipFrame(s),
-        cam: orbit(V(0, 0, 0), -2.4, -0.9, L * 1.6, L * 2.1, 3, L * 0.55, 8),
-        target: onShip(s, V(0, L * 0.35, 0)),
-        lookDamp: 3,
-        fov: [40, 46],
-        handheld: 0.15,
-        caption: { title, sub: o.sub, at: 1, until: 5.8 },
+        name: 'victory', duration: 4.6, dissolve: 0.8, enter: begin, frame: sunFrame,
+        cam: [V(-L * 0.9, 2.4, -L * 1.6), V(-L * 1.2, 5, -L * 2)],
+        target: onShip(s, V(0, L * 0.45, 0)), lookDamp: 3, fov: [38, 42], handheld: 0.15, caption: caption(0.6, 4.2),
       }],
     };
   }
+  const shots: Shot[] = [
+    {
+      name: 'victory-flag',
+      duration: 3,
+      // A dissolve into the golden hour: low on the water under her quarter, the sun behind her sails and colours.
+      dissolve: 0.9,
+      enter: begin,
+      frame: shipFrame(s),
+      cam: () => { const k = sunPort() ? -1 : 1; return [V(k * L * 0.6, 1.9, -L * 1.05), V(k * L * 0.52, 2.7, -L * 0.85)]; },
+      target: onShip(s, V(0, d + L * 0.32, -L * 0.22)),
+      lookDamp: 3,
+      fov: [42, 38],
+      handheld: 0.2,
+      roll: [0.03, 0],
+    },
+    {
+      name: 'victory-deck',
+      duration: 3.2,
+      frame: deckFrame(s),
+      // On deck with the sun behind the lens: before the mast looking aft at the crew and the captain at the wheel,
+      // or from beside the wheel looking forward at the crew turned to cheer their captain.
+      cam: () => (deckAhead ? [V(1.5, d + 1.55, L * 0.2), V(1.15, d + 1.7, L * 0.12)] : [V(-1.55, d + 1.95, hz + 1.5), V(-1.3, d + 1.85, hz + 2.0)]),
+      target: () => (deckAhead ? atHelm() : amidships()),
+      lookDamp: 4,
+      fov: [42, 38],
+      focus: 'target',
+      handheld: 0.25,
+    },
+    {
+      name: 'victory-sail',
+      duration: 3.8,
+      frame: sunFrame,
+      // She sails on into the sun as the camera drifts up and away; the reward card.
+      cam: [V(L * 0.8, 3, -L * 1.5), V(L * 1.3, 8, -L * 2.3), V(L * 1.6, 14, -L * 3.1)],
+      target: onShip(s, V(0, L * 0.4, 0)),
+      lookDamp: 2.5,
+      ease: 'gentle',
+      fov: [40, 44],
+      handheld: 0.12,
+      caption: caption(0.3, 3.5),
+    },
+  ];
+  return { skippable: true, dissolveOut: 1.2, teardown, shots };
+}
+
+function landVictory(w: CinemaWorld, o: VictoryOptions, caption: (at: number, until?: number) => Caption): Sequence {
   const hero = o.hero ?? w.engine.camera.position.clone();
   const c = anchorPos(hero, V(0, 0, 0));
   const look = typeof hero === 'function' || (hero as THREE.Object3D).isObject3D ? hero : c.clone();
+  const head = () => (o.captain?.bones.Head ? o.captain.bones.Head.getWorldPosition(_head).add(_eyes) : anchorPos(look, _head).add(_up13));
+  let cheerT = 0;
+  const cheer = (dt: number) => {
+    o.lock?.(true);
+    if ((cheerT -= dt) > 0) return;
+    cheerT = 0.4;
+    if (o.captain && !o.captain.isPlaying('cheer')) o.captain.play('cheer', { fade: 0.25 });
+    for (const n of o.crew?.() ?? []) {
+      if (n.alive === false || n.porter || n.char.isPlaying('cheer') || n.char.root.position.distanceTo(c) > 30) continue;
+      n.char.play('cheer', { fade: 0.25, speed: 0.85 + Math.random() * 0.3 });
+    }
+  };
+  // The camera keeps to the side the captain faces when the scene starts (or the camera's side).
+  const yaw = o.captain ? o.captain.root.rotation.y : Math.atan2(w.engine.camera.position.x - c.x, w.engine.camera.position.z - c.z);
+  const frame = { origin: c, yaw };
+  const begin = () => {
+    o.captain?.face.express('grin', 4);
+    w.audio?.play('crowd_cheer', { volume: 0.55 });
+  };
+  const teardown = () => o.lock?.(false);
+  if (o.short) {
+    return {
+      skippable: true, blendOut: 1.4, teardown,
+      shots: [{
+        name: 'victory', duration: 4.2, blend: 0.8, enter: begin, frame,
+        cam: [V(0.9, 1.1, 3.2), V(1.6, 1.5, 3.9)], target: head, lookDamp: 4, fov: [38, 42], focus: 'target', handheld: 0.18,
+        caption: caption(0.6, 3.9), tick: (_t, dt) => cheer(dt),
+      }],
+    };
+  }
   return {
     skippable: true,
-    blendOut: 1.5,
-    shots: [{
-      name: 'victory',
-      duration: 5.5,
-      blend: 0.8,
-      // Keys around the hero where the shot starts (a figure celebrating in place).
-      cam: orbit(c, 0.4, 1.9, 3.2, 4.6, 0.6, 2.4, 6),
-      target: look,
-      targetOffset: V(0, 1.3, 0),
-      lookDamp: 4,
-      fov: [40, 46],
-      focus: 'target',
-      handheld: 0.2,
-      caption: { title, sub: o.sub, at: 0.8, until: 4.9 },
-    }],
+    blendOut: 1.6,
+    teardown,
+    shots: [
+      {
+        name: 'victory-hero',
+        duration: 3,
+        blend: 0.8,
+        enter: begin,
+        frame,
+        // Low in front of the captain as he throws up his arms: a slow push-in on his face.
+        cam: [V(0.7, 0.95, 2.9), V(0.45, 1.05, 2.3)],
+        target: head,
+        lookDamp: 5,
+        fov: [36, 32],
+        focus: 'target',
+        handheld: 0.18,
+        tick: (_t, dt) => cheer(dt),
+      },
+      {
+        name: 'victory-crew',
+        duration: 3.2,
+        frame,
+        // Wider, circling: the crew round him, cheering.
+        cam: orbit(V(0, 0, 0), 0.5, 1.4, 6.5, 6, 1.5, 2.2, 5),
+        target: look,
+        targetOffset: V(0, 1.1, 0),
+        lookDamp: 3,
+        fov: [44, 46],
+        handheld: 0.2,
+        tick: (_t, dt) => cheer(dt),
+      },
+      {
+        name: 'victory-vista',
+        duration: 3.6,
+        frame,
+        // Up and away over the island: the captain small on the sand, the Reach beyond, and the reward card.
+        cam: [V(2, 3, 7), V(5, 12, 16), V(8, 24, 26)],
+        target: look,
+        targetOffset: V(0, 1, 0),
+        lookDamp: 2,
+        ease: 'gentle',
+        fov: [46, 50],
+        handheld: 0.1,
+        caption: caption(0.3, 3.3),
+        tick: (_t, dt) => cheer(dt),
+      },
+    ],
   };
 }
+
+const _head = new THREE.Vector3(), _eyes = new THREE.Vector3(0, 0.08, 0), _up13 = new THREE.Vector3(0, 1.3, 0), _gc = new THREE.Vector3();
