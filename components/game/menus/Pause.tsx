@@ -11,10 +11,12 @@ import { Backdrop, MenuList, MenuScreen } from './Frame';
 const WEATHER: Record<string, string> = { clear: 'Clear skies', cloudy: 'Overcast', fog: 'Fog', rain: 'Rain', storm: 'Storm' };
 const clock = (t: number) => `${String(Math.floor(t) % 24).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`;
 
+const PAUSE_KEYS = ['KeyP'];
+
 export function PauseMenu({ onGuide }: { onGuide: () => void }) {
   const info = useHudShallow((s) => ({ objective: s.objective, time: s.timeOfDay, weather: s.weather, notoriety: s.notoriety, ship: s.ship.name, mode: s.mode }));
   return (
-    <Backdrop onClose={resume}>
+    <Backdrop onClose={resume} closeKeys={PAUSE_KEYS}>
       <div className="hud-edge relative mx-auto flex h-full max-w-[1200px] items-center">
         <div className="grid w-full items-center gap-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div>

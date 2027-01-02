@@ -43,7 +43,7 @@ const MARK = 'game:';
 const DAY_HOURS_PER_SECOND = 1 / 75; // one in-game day is 30 real minutes
 const SAVE_EVERY = 20;
 const ASHORE_RANGE = 260; // ship to landing, metres
-const DOCK_RANGE = 120;
+const DOCK_RANGE = 240; // generous: at a harbour, F should dock rather than row to the beach
 const _v = new THREE.Vector3();
 
 export class Game implements Tickable {
@@ -163,7 +163,8 @@ export class Game implements Tickable {
 
   fixed() {
     const { input } = this.w.engine;
-    if (this.mode === 'title' || this.busy || hud.get().menu || this.w.cinema?.playing) return;
+    if (hud.get().menu) { input.clearPresses(); return; }
+    if (this.mode === 'title' || this.busy || this.w.cinema?.playing) return;
     if (input.consume('pause')) { this.openMenu('pause'); return; }
     if (input.consume('map')) { this.openMenu('map'); return; }
     if (input.consume('quests')) { this.pushProgress(); this.openMenu('quests'); return; }
@@ -176,15 +177,27 @@ export class Game implements Tickable {
     if (dt <= 0) return;
     this.clock += dt;
     for (const t of this.timers.slice()) if (this.clock >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.fn(); }
+    this.tickCheers(dt);
     this.w.islands.update(this.w.engine.camera.position);
     if (this.mode === 'title' || this.mode === 'dead') return;
 
     this.p.stats.seconds += dt;
     this.p.timeOfDay = this.w.env.timeOfDay;
+    // Nights pass three times faster: playing in the dark for long is no fun.
+    const hr = this.w.env.timeOfDay;
+    if (!this.w.cinema?.playing) this.w.env.timeScale = DAY_HOURS_PER_SECOND * (hr >= 20.5 || hr < 5 ? 3 : 1);
     this.combatT = Math.max(0, this.combatT - dt);
     this.tickWeather(dt);
     this.tickOperation();
     this.tickSeaWorld(dt);
+    // Going down: a last look at her, then the death screen (the wreck takes up to a minute to vanish; nobody waits for that).
+    const flagship = this.w.naval.player;
+    if (this.mode === 'sea' && flagship?.sinking) {
+      if (this.sinkWatch === 0) void this.w.cinema?.sink(flagship);
+      this.sinkWatch += dt;
+      if (this.sinkWatch > 4.5 && !this.w.cinema?.playing) this.die('Your ship went down with all hands.');
+    } else this.sinkWatch = 0;
+    this.tickCoasts();
     this.tickArrival();
     for (const sh of this.w.naval.ships) {
       if (sh.sinking && sh.faction !== 'player' && !this.doomed.has(sh) && this.earns(sh)) { this.doomed.add(sh); void this.onSinking(sh); }
@@ -207,6 +220,23 @@ export class Game implements Tickable {
     if (m === 'sea') { audio.music(this.combatT > 0 ? 'battle' : 'sail'); audio.setAmbience({ sea: 1, wind: 0.6, ship: 0.6, jungle: 0, crowd: 0 }); }
     if (m === 'land') { audio.music('calm'); audio.setAmbience({ sea: 0.5, wind: 0.3, ship: 0, jungle: 0.8, crowd: 0 }); }
     if (m === 'port') { audio.music('port'); audio.setAmbience({ sea: 0.6, wind: 0.3, ship: 0.3, jungle: 0, crowd: 0.9 }); }
+  }
+
+  /** Traces one island's real coastline per frame for the minimap and the chart (they start with rough outlines). */
+  private coastsLeft: IslandInfo[] | null = null;
+  private tickCoasts() {
+    const { islands } = this.w;
+    this.coastsLeft ??= [...islands.list];
+    const isl = this.coastsLeft.pop();
+    if (!isl) return;
+    const pts: [number, number][] = [], c = isl.center, max = isl.radius * 1.8;
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2, sx = Math.sin(a), sz = Math.cos(a);
+      let last = 0;
+      for (let r = 0; r <= max; r += 4) if (islands.groundHeight(c.x + sx * r, c.z + sz * r) > 0.1) last = r;
+      pts.push([Math.round(c.x + sx * last), Math.round(c.z + sz * last)]);
+    }
+    hud.set({ coasts: { ...hud.get().coasts, [isl.id]: pts } });
   }
 
   /** The chest lid opens on camera, unless a fight is still going on around the captain. */
@@ -363,8 +393,13 @@ export class Game implements Tickable {
   }
 
   private dock(island: IslandInfo) {
+    this.transition(() => this.dockNow(island));
+  }
+
+  /** Moors at the island's harbour at once (inside a transition that is already fading). */
+  private dockNow(island: IslandInfo) {
     const port = island.port!;
-    this.transition(() => {
+    {
       const { naval } = this.w;
       const s = naval.player!;
       this.placeShip(port.mooring, port.mooringYaw);
@@ -375,11 +410,13 @@ export class Game implements Tickable {
       s.crew = s.maxCrew;
       naval.setControlsEnabled(false);
       this.p.island = island.id;
+      if (!this.p.visited.includes(island.id)) this.p.visited.push(island.id);
+      this.w.cinema?.markSeen(island.id);
       this.setMode('port');
       hud.toast(`Docked at ${island.name}. Repairs done.`, 'info');
       this.checkOp();
       void this.save(true);
-    });
+    }
   }
 
   private undock() {
@@ -395,6 +432,7 @@ export class Game implements Tickable {
     this.respawnFrom = from;
   }
   private respawnFrom: Mode = 'sea';
+  private sinkWatch = 0;
 
   private respawn() {
     this.transition(() => {
@@ -411,7 +449,7 @@ export class Game implements Tickable {
       if (land.player) land.despawnPlayer();
       land.clearEnemies();
       naval.camera.enable();
-      if (bw) this.dock(bw); else this.enterSea();
+      if (bw) this.dockNow(bw); else this.enterSea();
     });
   }
 
@@ -799,11 +837,28 @@ export class Game implements Tickable {
     this.pushRank();
   }
 
+  /** Big cards (quest done, rank up, new chapter) wait their turn, and never cover a menu or a cutscene. */
+  private cheers: NonNullable<ReturnType<typeof hud.get>['celebrate']>[] = [];
+  private cheerT = 0;
   private celebrate(c: NonNullable<ReturnType<typeof hud.get>['celebrate']>) {
+    this.cheers.push(c);
+  }
+
+  private tickCheers(dt: number) {
+    const showing = hud.get().celebrate;
+    const blocked = !!hud.get().menu || !!this.w.cinema?.playing || this.busy;
+    if (showing) {
+      this.cheerT -= dt;
+      // A menu opened over the card: take it down and show it again afterwards.
+      if (blocked) { this.cheers.unshift(showing); hud.set({ celebrate: null }); }
+      else if (this.cheerT <= 0) hud.set({ celebrate: null });
+      return;
+    }
+    if (blocked || !this.cheers.length) return;
+    const c = this.cheers.shift()!;
     hud.set({ celebrate: c });
+    this.cheerT = 5.5;
     this.w.audio.play(c.kind === 'quest' ? 'coins' : 'crowd_cheer');
-    const token = c;
-    this.later(5.5, () => { if (hud.get().celebrate === token) hud.set({ celebrate: null }); });
   }
 
   private pushRank() {
@@ -962,7 +1017,6 @@ export class Game implements Tickable {
       stats: { fps: Math.round(engine.stats.fps), backend: engine.stats.backend, tier: engine.quality.tier },
       captain: this.captainCard(),
     });
-    if (this.mode === 'land' && land.player) hud.set({ compass: land.player.camera.yaw ?? hud.get().compass });
 
     // Music follows danger.
     const nearFoe = naval.ships.some((s) => s.faction === 'navy' && s.alive && !s.surrendered && naval.player && s.position.distanceTo(naval.player.position) < 450);

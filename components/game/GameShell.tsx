@@ -129,7 +129,7 @@ export default function GameShell() {
         {mode === 'dead' && <DeadScreen key="dead" />}
       </AnimatePresence>
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence>
         {menu === 'pause' && <PauseMenu key="pause" onGuide={() => setGuide(true)} />}
         {menu === 'settings' && <SettingsMenu key="settings" />}
         {menu === 'map' && <MapMenu key="map" />}

@@ -74,7 +74,7 @@ export function TreasureParchment({ map, you, className }: { map: TreasureMapDat
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
   // Leave the top for the title and the bottom band for the clue.
   const s = Math.min((W * 0.7) / Math.max(1, maxX - minX), (H * 0.56) / Math.max(1, maxZ - minZ));
-  const P = (x: number, z: number): [number, number] => [W / 2 + (x - cx) * s, H * 0.47 - (z - cz) * s];
+  const P = (x: number, z: number): [number, number] => [W / 2 + (x - cx) * s, H * 0.47 + (z - cz) * s];
   const coast = map.outline?.length ? map.outline.map((p) => P(p.x, p.z)) : null;
   const [ox, oy] = P(cx, cz);
   const ring = (k: number) => coast?.map(([x, y]) => [ox + (x - ox) * k, oy + (y - oy) * k] as [number, number]);
@@ -161,7 +161,7 @@ export function TreasureParchment({ map, you, className }: { map: TreasureMapDat
 
         {/* you */}
         {meOn && (
-          <g transform={`translate(${me![0]} ${me![1]}) rotate(${((you?.heading ?? 0) * 180) / Math.PI})`}>
+          <g transform={`translate(${me![0]} ${me![1]}) rotate(${((Math.PI - (you?.heading ?? 0)) * 180) / Math.PI})`}>
             <circle r="15" fill="#f3e3bd" stroke={INK} strokeWidth="2" />
             <path d="M0 -10 L 7 7 L 0 3 L -7 7 Z" fill={INK} />
           </g>

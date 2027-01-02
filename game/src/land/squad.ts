@@ -58,7 +58,13 @@ export class Squad {
     for (let i = 0; i < count; i++) {
       const a = (i / Math.max(1, count)) * Math.PI * 2 + 0.4, r = count === 1 ? 0 : (1.6 + (i % 3) * 0.9) * spread;
       const p = new THREE.Vector3(center.x + Math.cos(a) * r, 0, center.z + Math.sin(a) * r);
-      if (kind === 'crew' && this.leader) p.set(this.leader.pos.x - 1.5 + i * 1.5, 0, this.leader.pos.z - 2);
+      if (kind === 'crew' && this.leader) {
+        // Fall in behind the captain (as they will when following), or at his side if the sea is behind him.
+        const L = this.leader, side = i % 2 ? 1 : -1, row = 2.2 + Math.floor(i / 2) * 1.6;
+        const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw);
+        p.set(L.pos.x - fx * row + fz * 1.5 * side, 0, L.pos.z - fz * row - fx * 1.5 * side);
+        if (this.s.water(p.x, p.z) - this.s.ground(p.x, p.z) > 0.2) p.set(L.pos.x + fx * 0.6 + fz * (1.8 + row * 0.5) * side, 0, L.pos.z + fz * 0.6 - fx * (1.8 + row * 0.5) * side);
+      }
       out.push(this.spawnAt(p, kind, level, Math.floor(center.x * 13 + center.z)));
     }
     return out;

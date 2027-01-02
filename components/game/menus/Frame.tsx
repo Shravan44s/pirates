@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
+import { motion, useIsPresent } from 'motion/react';
 import { Icon } from '@/components/ui/Icon';
 import { glide } from '../hud/Bits';
 
 /** The dark, blurred backdrop every menu sits on. */
-export function Backdrop({ children, onClose, tone = 'dark' }: { children: React.ReactNode; onClose?: () => void; tone?: 'dark' | 'warm' }) {
+export function Backdrop({ children, onClose, tone = 'dark', closeKeys }: { children: React.ReactNode; onClose?: () => void; tone?: 'dark' | 'warm'; /** Keys that also close it (the key that opened it: M for the map). */ closeKeys?: string[] }) {
+  // A menu on its way out keeps no hold on the keyboard or the pointer.
+  const present = useIsPresent();
   useEffect(() => {
-    if (!onClose) return;
+    if (!onClose || !present) return;
     const key = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' || (closeKeys?.includes(e.code) && !(e.target instanceof HTMLInputElement))) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -18,14 +20,14 @@ export function Backdrop({ children, onClose, tone = 'dark' }: { children: React
     };
     addEventListener('keydown', key, true);
     return () => removeEventListener('keydown', key, true);
-  }, [onClose]);
+  }, [onClose, closeKeys, present]);
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.3 } }}
       transition={{ duration: 0.45, ease: glide }}
-      className="pointer-events-auto absolute inset-0 z-40 overflow-hidden"
+      className={`${present ? 'pointer-events-auto' : 'pointer-events-none'} absolute inset-0 z-40 overflow-hidden`}
     >
       <div className="absolute inset-0 bg-[#05080b]/70 backdrop-blur-[10px]" />
       <div
@@ -44,12 +46,12 @@ export function Backdrop({ children, onClose, tone = 'dark' }: { children: React
 }
 
 /** A full menu screen: title bar with back/close, optional tabs, and a scrolling body. */
-export function MenuScreen({ title, kicker, onClose, onBack, right, tabs, tab, onTab, children, wide = true }: {
-  title: string; kicker?: string; onClose?: () => void; onBack?: () => void; right?: React.ReactNode;
+export function MenuScreen({ title, kicker, onClose, onBack, right, tabs, tab, onTab, children, wide = true, closeKeys }: {
+  title: string; kicker?: string; onClose?: () => void; onBack?: () => void; right?: React.ReactNode; closeKeys?: string[];
   tabs?: { id: string; label: string }[]; tab?: string; onTab?: (id: string) => void; children: React.ReactNode; wide?: boolean;
 }) {
   return (
-    <Backdrop onClose={onBack ?? onClose}>
+    <Backdrop onClose={onBack ?? onClose} closeKeys={closeKeys}>
       <motion.div
         initial={{ opacity: 0, y: 24, scale: 0.985, filter: 'blur(8px)' }}
         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}

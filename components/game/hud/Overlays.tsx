@@ -136,9 +136,11 @@ const CELEBRATE_KICKER = { rank: 'Rank up', chapter: 'Chapter complete', quest: 
 /** The big moment: rank up, chapter or quest done. A burst of light, the title slamming in, the reward counting out. */
 export function Celebrate() {
   const c = useHud((s) => s.celebrate);
+  // Never over a menu or a cutscene: the game is paused behind a menu, so the card waits and shows when it closes.
+  const hidden = useHud((s) => !!s.menu || s.mode === 'cutscene');
   return (
     <AnimatePresence>
-      {c && (
+      {c && !hidden && (
         <motion.div key={c.kind + c.title} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.6 } }} className="pointer-events-none absolute inset-0 z-[47] grid place-items-center">
           <div className="absolute inset-0" style={{ background: 'radial-gradient(60% 50% at 50% 50%, rgba(0,0,0,.55), transparent 75%)' }} />
           {/* light burst */}

@@ -35,6 +35,9 @@ const RADIUS = 0.3, HALF = 0.6, REACH = 1.45;
 /** Damage of a ball fired by someone other than the captain, as a fraction of the gun's own. */
 const NPC_SHOT = 0.2;
 
+/** Colliders of the captain's own crew: the captain's controller walks through them, so they never shove him about. */
+export const FRIENDLY_COLLIDERS = new Set<number>();
+
 export type Mode = 'idle' | 'alert' | 'fight' | 'retreat' | 'follow' | 'down' | 'dead';
 export type Act = 'none' | 'attack' | 'aim' | 'reload' | 'block' | 'stagger' | 'knocked';
 
@@ -91,6 +94,7 @@ export class Npc implements Fighter {
   private vel = new THREE.Vector2();
   private goal = new THREE.Vector3();
   private avoid = new THREE.Vector2();
+  private friendly = -1;
   private actT = 0;
   private thinkT: number;
   private coolT = 0;
@@ -132,7 +136,8 @@ export class Npc implements Fighter {
     // A kinematic capsule so the player bumps into people instead of walking through them.
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y + HALF + RADIUS, at.z));
     this.body.userData = 'fighter';
-    world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS), this.body);
+    const col = world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS), this.body);
+    if (kind === 'crew') { FRIENDLY_COLLIDERS.add(col.handle); this.friendly = col.handle; }
     char.ground = s.ground;
     char.root.position.copy(at);
     char.root.rotation.y = this.yaw;
@@ -528,9 +533,16 @@ export class Npc implements Fighter {
     for (const o of squad.everyone) {
       if (o === this || !o.alive) continue;
       const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z;
-      if (Math.abs(ox) > 1.1 || Math.abs(oz) > 1.1) continue;
+      // The captain gets more room from his own crew, so they walk round him instead of into him.
+      const room = this.team === 'crew' && o === squad.leader ? 1.8 : 1.1;
+      if (Math.abs(ox) > room || Math.abs(oz) > room) continue;
       const od = Math.hypot(ox, oz);
-      if (od < 1.1 && od > 1e-3) { const k = (1.1 - od) * 3; wx += (ox / od) * k; wz += (oz / od) * k; }
+      if (od < room && od > 1e-3) {
+        const k = (room - od) * (room > 1.1 ? 5 : 3);
+        wx += (ox / od) * k; wz += (oz / od) * k;
+        // Going past him: step round to the side rather than pushing straight through.
+        if (room > 1.1 && dx * -ox + dz * -oz > 0) { wx += (-oz / od) * k; wz += (ox / od) * k; }
+      }
     }
     // Whiskers every few steps, when walking (not for far figures).
     if (!this.far && speed > 0.5 && this.thinkT > 0.1 && this.thinkT <= 0.1 + dt) this.whiskers(wx, wz);
@@ -661,6 +673,7 @@ export class Npc implements Fighter {
   }
 
   dispose() {
+    if (this.friendly >= 0) FRIENDLY_COLLIDERS.delete(this.friendly);
     this.s.engine.physics.world.removeRigidBody(this.body);
     this.char.dispose();
   }

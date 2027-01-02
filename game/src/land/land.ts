@@ -300,6 +300,7 @@ export class Land implements Tickable {
     this.props.begin();
     this.player?.update(dt, alpha);
     this.squad.update(dt, alpha);
+    this.hideNearCamera();
     this.dig.update(dt, e.elapsed);
     this.drawNpcGuns();
     this.props.end();
@@ -317,9 +318,19 @@ export class Land implements Tickable {
   }
 
   /** Muskets in everyone's hands or on their backs, with the ramrod while loading. */
+  /** Nobody stands in the lens: people closer than ~1.4 m to the camera are hidden (with their guns) until it moves off. */
+  private hideNearCamera() {
+    const cam = this.o.engine.camera.position;
+    for (const n of this.squad.npcs) {
+      const dx = n.pos.x - cam.x, dz = n.pos.z - cam.z, dy = n.pos.y + 1.1 - cam.y;
+      n.char.root.visible = dx * dx + dz * dz + dy * dy * 0.5 > 1.4 * 1.4;
+    }
+  }
+
   private drawNpcGuns() {
     for (const n of this.squad.npcs) {
       const g = n.gun, k = g?.kind;
+      if (!n.char.root.visible) continue;
       if (!g || !isLongGun(k) || (n.mode === 'dead' && n.deadT > 11) || n.char.cameraDistance > 90) continue;
       const t = n.target;
       if (n.act === 'reload' && g.reloading) {

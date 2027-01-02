@@ -12,16 +12,16 @@ import { glide } from '../hud/Bits';
 import { Backdrop } from './Frame';
 
 const BIOME_NAME: Record<IslandDef['biome'], string> = { tropical: 'Tropical', jungle: 'Jungle', volcanic: 'Volcanic', fort: 'Fortress', reef: 'Reef', mangrove: 'Mangrove', storm: 'Storm' };
-const FULL = { x: WORLD.minX, y: -WORLD.maxZ, w: WORLD.maxX - WORLD.minX, h: WORLD.maxZ - WORLD.minZ };
+const FULL = { x: WORLD.minX, y: WORLD.minZ, w: WORLD.maxX - WORLD.minX, h: WORLD.maxZ - WORLD.minZ };
 
 function MarkerGlyph({ m, k }: { m: MapMarker; k: number }) {
   const st = MARKER_STYLE[m.kind];
   const r = st.r * 9 * k;
   const ship = m.kind === 'player' || m.kind === 'ship' || m.kind === 'enemyShip' || m.kind === 'merchant';
   if (ship) {
-    const deg = ((m.heading ?? 0) * 180) / Math.PI;
+    const deg = ((Math.PI - (m.heading ?? 0)) * 180) / Math.PI; // yaw to compass bearing
     return (
-      <g transform={`translate(${m.x} ${-m.z}) rotate(${deg})`}>
+      <g transform={`translate(${m.x} ${m.z}) rotate(${deg})`}>
         {m.kind === 'player' && <circle r={r * 2.6} fill="#c8861f" opacity=".25"><animate attributeName="r" values={`${r * 1.8};${r * 3};${r * 1.8}`} dur="2.4s" repeatCount="indefinite" /></circle>}
         <path d={`M0 ${-r * 1.6} L${r} ${r} L0 ${r * 0.4} L${-r} ${r} Z`} fill={m.kind === 'player' ? '#c8861f' : st.color} stroke="#1a1208" strokeWidth={r * 0.25} />
       </g>
@@ -29,16 +29,18 @@ function MarkerGlyph({ m, k }: { m: MapMarker; k: number }) {
   }
   if (m.kind === 'objective' || m.kind === 'dig') {
     return (
-      <g transform={`translate(${m.x} ${-m.z})`}>
+      <g transform={`translate(${m.x} ${m.z})`}>
         <circle r={r * 2.2} fill={st.color} opacity=".22"><animate attributeName="opacity" values=".1;.35;.1" dur="2s" repeatCount="indefinite" /></circle>
         <path d={`M${-r} ${-r} L${r} ${r} M${r} ${-r} L${-r} ${r}`} stroke="#8a2b1d" strokeWidth={r * 0.55} strokeLinecap="round" />
       </g>
     );
   }
-  return <circle cx={m.x} cy={-m.z} r={r * 0.8} fill={st.color} stroke="#1a1208" strokeWidth={r * 0.2} />;
+  return <circle cx={m.x} cy={m.z} r={r * 0.8} fill={st.color} stroke="#1a1208" strokeWidth={r * 0.2} />;
 }
 
 /** The full chart: islands, markers, tap the sea to set a course, tap an island for details. Drag to pan, wheel or buttons to zoom. */
+const MAP_KEYS = ['KeyM'];
+
 export function MapMenu() {
   const markers = useHud((s) => s.markers);
   const objective = useHud((s) => s.objective);
@@ -50,7 +52,12 @@ export function MapMenu() {
   const zoom = FULL.w / vb.w;
   const k = 1 / Math.sqrt(zoom);
   const player = markers.find((m) => m.kind === 'player');
-  const shapes = useMemo(() => ISLANDS.map((i) => ({ i, d: smoothPath(coastline(i).map(([x, z]) => [i.x + x, -(i.z + z)] as [number, number])), shoal: smoothPath(coastline(i).map(([x, z]) => [i.x + x * 1.3, -(i.z + z * 1.3)] as [number, number])) })), []);
+  const coasts = useHud((s) => s.coasts);
+  const shapes = useMemo(() => ISLANDS.map((i) => {
+    // The real coastline once the game has traced it, else a rough outline.
+    const pts = coasts?.[i.id] ?? coastline(i).map(([x, z]) => [i.x + x, i.z + z] as [number, number]);
+    return { i, d: smoothPath(pts), shoal: smoothPath(pts.map(([x, z]) => [i.x + (x - i.x) * 1.2, i.z + (z - i.z) * 1.2] as [number, number])) };
+  }), [coasts]);
 
   /** Screen point to chart units. getScreenCTM includes CSS transforms, so this is right even when the game layer is turned. */
   const toChart = (cx: number, cy: number) => {
@@ -88,7 +95,7 @@ export function MapMenu() {
     drag.current = null;
     if (!d || d.moved) return;
     const p = toChart(e.clientX, e.clientY);
-    const x = p.x, z = -p.y;
+    const x = p.x, z = p.y;
     const hit = ISLANDS.find((i) => Math.hypot(i.x - x, i.z - z) < i.radius * 0.95);
     if (hit) {
       setPick(hit);
@@ -110,7 +117,7 @@ export function MapMenu() {
   };
 
   return (
-    <Backdrop onClose={resume} tone="warm">
+    <Backdrop onClose={resume} tone="warm" closeKeys={MAP_KEYS}>
       <motion.div
         initial={{ opacity: 0, scale: 0.96, rotateX: 8 }}
         animate={{ opacity: 1, scale: 1, rotateX: 0 }}
@@ -144,17 +151,17 @@ export function MapMenu() {
               <g key={i.id} className="cursor-pointer">
                 <path d={shoal} fill="#7fb3a8" fillOpacity=".25" stroke="#4f7d78" strokeWidth={5 * k} strokeDasharray={`${8 * k} ${18 * k}`} opacity=".8" />
                 <path d={d} fill={BIOME_TINT[i.biome]} fillOpacity={pick?.id === i.id ? 0.85 : 0.6} stroke="#3b2812" strokeWidth={(pick?.id === i.id ? 16 : 10) * k} />
-                {i.port && <circle cx={i.x} cy={-i.z} r={34 * k} fill="#4fd1a5" stroke="#1a1208" strokeWidth={8 * k} />}
-                <text x={i.x} y={-i.z + i.radius + 110 * k} textAnchor="middle" fontFamily="var(--font-fell)" fontWeight="700" fontSize={92 * k} fill="#2b1d0e" letterSpacing={5 * k}>
+                {i.port && <circle cx={i.x} cy={i.z} r={34 * k} fill="#4fd1a5" stroke="#1a1208" strokeWidth={8 * k} />}
+                <text x={i.x} y={i.z + i.radius + 110 * k} textAnchor="middle" fontFamily="var(--font-fell)" fontWeight="700" fontSize={92 * k} fill="#2b1d0e" letterSpacing={5 * k}>
                   {i.name}
                 </text>
               </g>
             ))}
             {player && course && (
-              <path d={`M${player.x} ${-player.z} L${course.x} ${-course.z}`} stroke="#8a2b1d" strokeWidth={12 * k} strokeDasharray={`${4 * k} ${34 * k}`} strokeLinecap="round" fill="none" />
+              <path d={`M${player.x} ${player.z} L${course.x} ${course.z}`} stroke="#8a2b1d" strokeWidth={12 * k} strokeDasharray={`${4 * k} ${34 * k}`} strokeLinecap="round" fill="none" />
             )}
             {course && (
-              <g key={course.n} transform={`translate(${course.x} ${-course.z})`}>
+              <g key={course.n} transform={`translate(${course.x} ${course.z})`}>
                 <circle r={40 * k} fill="none" stroke="#8a2b1d" strokeWidth={8 * k}>
                   <animate attributeName="r" from={`${20 * k}`} to={`${180 * k}`} dur="0.9s" fill="freeze" />
                   <animate attributeName="opacity" from="1" to="0" dur="0.9s" fill="freeze" />

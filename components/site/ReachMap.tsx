@@ -4,11 +4,11 @@ import { BIOME_TINT, WORLD, coastline, smoothPath } from '@/components/game/mapG
 /** The Gilded Reach drawn as an old sea chart, from the same island data the game uses. */
 export function ReachMap() {
   const w = WORLD.maxX - WORLD.minX, h = WORLD.maxZ - WORLD.minZ;
-  const vb = `${WORLD.minX} ${-WORLD.maxZ} ${w} ${h}`;
-  const rose = { x: WORLD.maxX - 520, y: -WORLD.minZ - 560 };
+  const vb = `${WORLD.minX} ${WORLD.minZ} ${w} ${h}`;
+  const rose = { x: WORLD.maxX - 520, y: WORLD.maxZ - 560 };
   const route = ['gulls-rest', 'blackwater', 'smugglers-key', 'ashfall', 'fort-sovereign', 'bonewater', 'emerald-crest', 'storms-eye']
     .map((id) => ISLANDS.find((i) => i.id === id)!)
-    .map((i) => `${i.x} ${-i.z}`);
+    .map((i) => `${i.x} ${i.z}`);
   return (
     <div className="parchment relative overflow-hidden rounded-[28px] p-2 sm:p-3">
       <svg viewBox={vb} className="h-auto w-full" role="img" aria-label="Chart of the Gilded Reach">
@@ -27,17 +27,17 @@ export function ReachMap() {
         {/* route */}
         <path d={`M${route.join(' L')}`} fill="none" stroke="#8a2b1d" strokeWidth="14" strokeDasharray="10 46" strokeLinecap="round" opacity="0.55" />
         {ISLANDS.map((i) => {
-          const pts = coastline(i).map(([x, z]) => [i.x + x, -(i.z + z)] as [number, number]);
-          const shoal = coastline(i).map(([x, z]) => [i.x + x * 1.28, -(i.z + z * 1.28)] as [number, number]);
+          const pts = coastline(i).map(([x, z]) => [i.x + x, i.z + z] as [number, number]);
+          const shoal = coastline(i).map(([x, z]) => [i.x + x * 1.28, i.z + z * 1.28] as [number, number]);
           return (
             <g key={i.id}>
               <path d={smoothPath(shoal)} fill="none" stroke="#5a7d7a" strokeWidth="7" strokeDasharray="4 22" opacity="0.5" />
               <path d={smoothPath(pts)} fill={BIOME_TINT[i.biome]} fillOpacity="0.55" stroke="#3b2812" strokeWidth="11" />
               <path d={smoothPath(pts)} fill="url(#rm-hatch)" />
-              {i.port && <circle cx={i.x} cy={-i.z} r="30" fill="#8a2b1d" stroke="#f1e4c6" strokeWidth="8" />}
+              {i.port && <circle cx={i.x} cy={i.z} r="30" fill="#8a2b1d" stroke="#f1e4c6" strokeWidth="8" />}
               <text
                 x={i.x}
-                y={-i.z + i.radius + 120}
+                y={i.z + i.radius + 120}
                 textAnchor="middle"
                 fontFamily="var(--font-fell)"
                 fontWeight="700"
@@ -47,7 +47,7 @@ export function ReachMap() {
               >
                 {i.name}
               </text>
-              <g transform={`translate(${i.x - (i.danger - 1) * 30} ${-i.z + i.radius + 180})`}>
+              <g transform={`translate(${i.x - (i.danger - 1) * 30} ${i.z + i.radius + 180})`}>
                 {Array.from({ length: i.danger }, (_, k) => (
                   <circle key={k} cx={k * 60} cy="0" r="14" fill="#8a2b1d" opacity="0.75" />
                 ))}
@@ -74,7 +74,7 @@ export function ReachMap() {
           <text y="-360" textAnchor="middle" fontFamily="var(--font-fell)" fontSize="120" fill="#3b2812">N</text>
         </g>
         {/* cartouche */}
-        <g transform={`translate(${WORLD.minX + 160} ${-WORLD.maxZ + 260})`}>
+        <g transform={`translate(${WORLD.minX + 160} ${WORLD.minZ + 260})`}>
           <text fontFamily="var(--font-fell)" fontSize="230" fill="#2b1d0e">The Gilded Reach</text>
           <text y="120" fontFamily="var(--font-fell)" fontSize="70" letterSpacing="14" fill="#5a4020">EIGHT ISLANDS · ONE CROWN</text>
         </g>

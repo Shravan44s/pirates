@@ -83,6 +83,8 @@ export interface HudState {
   toasts: { id: number; text: string; kind: 'info' | 'loot' | 'warn' | 'story' }[];
   subtitle: { speaker: string; line: string } | null;
   markers: MapMarker[];
+  /** Real island coastlines for the charts, in world metres, filled in a few frames after boot (island id -> points). */
+  coasts?: Record<string, [number, number][]>;
   boss: { name: string; hp: number; maxHp: number } | null;
   notoriety: number;
   timeOfDay: number;

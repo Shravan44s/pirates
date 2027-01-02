@@ -23,6 +23,7 @@ import type { ClipName } from './clips';
 import { BladeSweep, SWING, type CombatWorld, type Fighter, type Hit, type HitResult } from './combat';
 import { Loader, isLongGun, musketMuzzle, type GunKind, type GunProps } from './guns';
 import { weaponAt } from '../story/data';
+import { FRIENDLY_COLLIDERS } from './enemies';
 
 const RADIUS = 0.32, HALF = 0.55, GRAVITY = 18, JUMP = 5.6;
 const WALK = 1.6, RUN = 4.6, SPRINT = 7.0, CARRY = 1.35, SWIM = 2.4;
@@ -349,7 +350,7 @@ export class Player implements Fighter {
       if (this.grounded && this.vel.y < 0) this.vel.y = -2;
       dy = this.vel.y * dt;
     }
-    this.kcc.computeColliderMovement(this.collider, { x: vx * dt, y: dy, z: vz * dt }, undefined, undefined, (c) => !c.isSensor());
+    this.kcc.computeColliderMovement(this.collider, { x: vx * dt, y: dy, z: vz * dt }, undefined, undefined, (c) => !c.isSensor() && !FRIENDLY_COLLIDERS.has(c.handle));
     const mv = this.kcc.computedMovement();
     const n = { x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z };
     // Islands without colliders: never sink below the height function.

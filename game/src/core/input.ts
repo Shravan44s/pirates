@@ -112,6 +112,9 @@ export class Input {
     return this.enabled;
   }
 
+  /** Forget every latched press (a menu was open: presses there must not fire in the game afterwards). */
+  clearPresses() { this.pressed.clear(); }
+
   /** Peek without consuming. */
   wasPressed(a: Action) { return this.pressed.has(a); }
 

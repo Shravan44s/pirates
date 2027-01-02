@@ -1,6 +1,7 @@
 /**
- * Chart geometry shared by the website map, the minimap and the full-screen map. World x grows east, world z grows north
- * (yaw 0 faces +Z), so on a chart x goes right and z goes up.
+ * Chart geometry shared by the website map, the minimap and the full-screen map. The world is laid out with x east and
+ * z SOUTH (north is -Z: world/layouts.ts), so on a chart x goes right and z goes down, exactly as seen from above.
+ * Headings in the game are yaws (forward = (sin yaw, cos yaw)); `bearingOf` turns one into a compass bearing.
  */
 import { ISLANDS, type IslandDef } from '@game/story/data';
 
@@ -22,7 +23,12 @@ function hash(s: string) {
   };
 }
 
-/** A coastline for an island: points round its centre, in world metres relative to the centre (x east, z north). */
+/** Compass bearing (0 north, clockwise seen from above) of a yaw. */
+export const bearingOf = (yaw: number) => Math.PI - yaw;
+/** Compass bearing of the direction (dx, dz). */
+export const bearingTo = (dx: number, dz: number) => Math.atan2(dx, -dz);
+
+/** A coastline for an island: points round its centre, in world metres relative to the centre (x east, z south). */
 export function coastline(island: Pick<IslandDef, 'id' | 'radius'>, n = 36): [number, number][] {
   const rnd = hash(island.id);
   const k1 = rnd() * 6.28, k2 = rnd() * 6.28, k3 = rnd() * 6.28;

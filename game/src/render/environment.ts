@@ -277,7 +277,7 @@ export class Environment implements EnvironmentAPI, Tickable {
     const col = this.sun.color;
     if (useMoon) {
       col.setRGB(0.55, 0.68, 1.0);
-      this.sun.intensity = 0.55 * moonOn * lerp(1, 0.4, w.overcast);
+      this.sun.intensity = 0.8 * moonOn * lerp(1, 0.45, w.overcast);
     } else {
       col.setRGB(sc[0], sc[1], sc[2]);
       this.sun.intensity = sc[3] * sunOn * cloudDim;
@@ -339,7 +339,7 @@ export class Environment implements EnvironmentAPI, Tickable {
 
     // exposure: nights brighter so they stay readable (clouded nights more so), storms a touch brighter too
     const golden = interp(EXPO_KEYS, sunElev, this.tmp)[0];
-    this.exposure = golden * lerp(1, 2.1, night) * lerp(1, 1.25, w.storm * this.daylight) * lerp(1, 1.6, w.overcast * night);
+    this.exposure = golden * lerp(1, 2.5, night) * lerp(1, 1.25, w.storm * this.daylight) * lerp(1, 1.6, w.overcast * night);
     if (host) host.renderer.toneMappingExposure = this.exposure;
 
     // the light and the dome follow the camera

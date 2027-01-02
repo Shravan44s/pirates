@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { ISLANDS } from '@game/story/data';
 import { hudStore, type HudState, type MapMarker } from '@game/ui-bridge/store';
-import { BIOME_TINT, coastline, traceSmooth } from '../mapGeo';
+import { BIOME_TINT, bearingOf, coastline, traceSmooth } from '../mapGeo';
 import { waypointOf } from '../useHud';
 
 const COAST = ISLANDS.map((i) => ({ i, pts: coastline(i, 28) }));
@@ -32,7 +32,7 @@ function drawMarker(ctx: CanvasRenderingContext2D, m: MapMarker, x: number, y: n
   const r = st.r * k;
   if (m.kind === 'player' || m.kind === 'ship' || m.kind === 'enemyShip' || m.kind === 'merchant') {
     // Ships point the way they sail. Canvas y grows down and the chart is turned by `rot`.
-    ctx.rotate((m.heading ?? 0) + rot);
+    ctx.rotate(bearingOf(m.heading ?? 0) + rot);
     ctx.beginPath();
     ctx.moveTo(0, -r * 1.5);
     ctx.lineTo(r, r);
@@ -88,7 +88,7 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
       const s: HudState = hudStore.getState();
       const me = s.markers.find((m) => m.kind === 'player') ?? { x: 0, z: 0 };
       const W = cv.width, k = W / size, c = W / 2, scale = (W / 2) / range;
-      const rot = -s.compass; // turn the world so the camera looks up the map
+      const rot = -bearingOf(s.compass); // turn the chart so the camera looks up the map
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, W, W);
       ctx.save();
@@ -100,24 +100,25 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
       sea.addColorStop(1, '#0a232b');
       ctx.fillStyle = sea;
       ctx.fillRect(0, 0, W, W);
-      // World to canvas: x east -> right, z north -> up, then the camera turn.
+      // World to canvas: x east -> right, z south -> down (as seen from above), then the camera turn.
       ctx.translate(c, c);
       ctx.rotate(rot);
       ctx.scale(scale, scale);
-      ctx.translate(-me.x, me.z);
+      ctx.translate(-me.x, -me.z);
       // grid
       ctx.strokeStyle = 'rgba(191,230,226,.07)';
       ctx.lineWidth = 1 / scale;
       const g = 250, gx = Math.floor((me.x - range * 1.5) / g) * g, gz = Math.floor((me.z - range * 1.5) / g) * g;
       ctx.beginPath();
-      for (let x = gx; x < me.x + range * 1.5; x += g) { ctx.moveTo(x, -(me.z + range * 1.5)); ctx.lineTo(x, -(me.z - range * 1.5)); }
-      for (let z = gz; z < me.z + range * 1.5; z += g) { ctx.moveTo(me.x - range * 1.5, -z); ctx.lineTo(me.x + range * 1.5, -z); }
+      for (let x = gx; x < me.x + range * 1.5; x += g) { ctx.moveTo(x, me.z - range * 1.5); ctx.lineTo(x, me.z + range * 1.5); }
+      for (let z = gz; z < me.z + range * 1.5; z += g) { ctx.moveTo(me.x - range * 1.5, z); ctx.lineTo(me.x + range * 1.5, z); }
       ctx.stroke();
       for (const { i, pts } of COAST) {
         if (Math.abs(i.x - me.x) > range * 1.6 + i.radius || Math.abs(i.z - me.z) > range * 1.6 + i.radius) continue;
-        const p = pts.map(([x, z]) => [i.x + x, -(i.z + z)] as [number, number]);
+        const real = s.coasts?.[i.id];
+        const p = real ?? pts.map(([x, z]) => [i.x + x, i.z + z] as [number, number]);
         ctx.fillStyle = 'rgba(127,196,190,.22)';
-        traceSmooth(ctx, pts.map(([x, z]) => [i.x + x * 1.25, -(i.z + z * 1.25)] as [number, number]));
+        traceSmooth(ctx, p.map(([x, z]) => [i.x + (x - i.x) * 1.12, i.z + (z - i.z) * 1.12] as [number, number]));
         ctx.fill();
         ctx.fillStyle = BIOME_TINT[i.biome];
         traceSmooth(ctx, p);
@@ -132,7 +133,7 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
       const way = waypointOf(s);
       for (const m of way ? [...s.markers, { id: 'waypoint', kind: 'objective' as const, x: way.x, z: way.z }] : s.markers) {
         if (m.kind === 'island') continue;
-        const dx = (m.x - me.x) * scale, dy = -(m.z - me.z) * scale;
+        const dx = (m.x - me.x) * scale, dy = (m.z - me.z) * scale;
         let x = dx * cos - dy * sin, y = dx * sin + dy * cos;
         const d = Math.hypot(x, y), edge = c - 7 * k;
         const off = d > edge;

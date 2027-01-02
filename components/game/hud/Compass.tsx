@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { motion, useSpring, useTransform } from 'motion/react';
 import { useHud, useHudShallow, waypointOf } from '../useHud';
+import { bearingOf, bearingTo } from '../mapGeo';
 
 const SPAN = 180; // degrees visible across the strip
 const LABELS: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
@@ -18,14 +19,14 @@ function useUnwrapped(target: number) {
 
 /**
  * Compass strip: headings slide under a fixed needle as the camera turns. Pips mark the objective and the wind.
- * Yaw 0 faces +Z (north) and grows towards +X (east), so the heading in degrees is simply the yaw.
+ * hud.compass is the camera's yaw; north is -Z and east +X (world/layouts.ts), so the heading is its compass bearing.
  */
 export function Compass({ narrow = false }: { narrow?: boolean }) {
   const yaw = useHud((s) => s.compass);
   const wind = useHudShallow((s) => ({ dir: s.wind.dir, speed: s.wind.speed }));
   const objective = useHudShallow((s) => { const w = waypointOf(s); return { x: w?.x, z: w?.z, title: w?.label }; });
   const player = useHud((s) => s.markers.find((m) => m.kind === 'player'));
-  const heading = useUnwrapped(deg(yaw));
+  const heading = useUnwrapped(deg(bearingOf(yaw)));
   const h = useSpring(heading, { stiffness: 120, damping: 24 });
   useEffect(() => h.set(heading), [h, heading]);
 
@@ -37,11 +38,11 @@ export function Compass({ narrow = false }: { narrow?: boolean }) {
     return Math.abs(d) > SPAN / 2 ? null : 50 + (d / SPAN) * 100;
   };
   // The waypoint never leaves the strip: behind you, it waits at the nearer edge as an arrow.
-  const objDeg = objective.x !== undefined && objective.z !== undefined && player ? ((((deg(Math.atan2(objective.x - player.x, objective.z - player.z)) - heading) % 360) + 540) % 360) - 180 : null;
+  const objDeg = objective.x !== undefined && objective.z !== undefined && player ? ((((deg(bearingTo(objective.x - player.x, objective.z - player.z)) - heading) % 360) + 540) % 360) - 180 : null;
   const obj = objDeg === null ? null : Math.abs(objDeg) > SPAN / 2 - 12 ? (objDeg < 0 ? 14 : 86) : 50 + (objDeg / SPAN) * 100;
   const objEdge = objDeg !== null && Math.abs(objDeg) > SPAN / 2 - 12 ? (objDeg < 0 ? 'left' : 'right') : null;
-  const windAt = bearing(deg(wind.dir));
-  const windRel = deg(wind.dir) - heading;
+  const windAt = bearing(deg(bearingOf(wind.dir)));
+  const windRel = deg(bearingOf(wind.dir)) - heading;
 
   const ticks: React.ReactNode[] = [];
   for (let d = -180; d <= 900; d += 15) {

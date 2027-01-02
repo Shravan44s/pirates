@@ -100,7 +100,7 @@ export function QuestsMenu() {
   const side = quests.filter((q) => q.kind !== 'story');
   const firstActive = quests.find((q) => q.state === 'active')?.id;
   return (
-    <MenuScreen title="Quest log" kicker="Tasks and story" onClose={resume} wide={false}>
+    <MenuScreen title="Quest log" kicker="Tasks and story" onClose={resume} wide={false} closeKeys={QUEST_KEYS}>
       <ChapterCard />
       {!quests.length && <p className="py-10 text-center text-parchment/60">No quests yet. Visit a port&apos;s job board.</p>}
       {[['Main quest', main], ['Side quests', side]].map(([label, list]) =>
@@ -159,12 +159,15 @@ export function BoardMenu() {
   );
 }
 
+const TREASURE_KEYS = ['KeyM'];
+const QUEST_KEYS = ['KeyJ'];
+
 /** The treasure map screen (menu 'treasure', M while ashore): the parchment, big, over a dark table. */
 export function TreasureMapMenu() {
   const map = useHud((s) => s.treasureMap);
   const me = useHud((s) => s.markers.find((m) => m.kind === 'player'));
   return (
-    <Backdrop onClose={resume} tone="warm">
+    <Backdrop onClose={resume} tone="warm" closeKeys={TREASURE_KEYS}>
       <div className="hud-edge relative flex h-full flex-col items-center justify-center gap-3">
         {map ? (
           <motion.div initial={{ opacity: 0, y: 40, rotate: -4, scale: 0.92 }} animate={{ opacity: 1, y: 0, rotate: -1, scale: 1 }} exit={{ opacity: 0, y: 30 }} transition={{ type: 'spring', stiffness: 120, damping: 18 }} className="w-full max-w-[min(1000px,calc((100dvh-110px)*1.39))] drop-shadow-[0_30px_60px_rgba(0,0,0,.75)]">
