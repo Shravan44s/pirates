@@ -13,7 +13,7 @@
 import * as THREE from 'three/webgpu';
 import type { AudioAPI, EnvironmentAPI, IslandInfo, IslandsAPI, OceanAPI, Tickable, VfxAPI } from '../core/types';
 import type { Engine } from '../core/engine';
-import { hud } from '../ui-bridge/store';
+import { commands, hud } from '../ui-bridge/store';
 import { loadCharacterAssets, type CharacterAssets } from './assets';
 import { Character, type GroundFn } from './character';
 import { CombatWorld, type Fighter, type Hit } from './combat';
@@ -86,7 +86,10 @@ export class Land implements Tickable {
     this.ground = (x, z) => o.islands.groundHeight(x, z);
     this.water = o.ocean ? (x, z) => o.ocean!.heightAt(x, z) : () => 0;
     o.engine.canvas.addEventListener('pointerdown', this.onPointer);
+    // The weapon bar: a click or a tap on a slot takes that item out (the player checks it can).
+    this.offCommands = commands.on((c) => { if (c.type === 'selectWeapon') this.player?.requestWeapon(c.weapon); });
   }
+  private readonly offCommands: () => void;
 
   get loaded() { return this.assets !== null; }
 
@@ -158,7 +161,9 @@ export class Land implements Tickable {
       water: this.water,
       onDeath: () => { this.dig.drop(); this.onPlayerDeath?.(); },
       onShot: () => this.squad.noise(p.pos, 35, p),
-    }, at, yaw);
+    }, at, yaw, assets.prop);
+    // Attack with the shovel in hand works the dig or the search at his feet, if there is one.
+    p.onShovel = () => this.dig.useShovel() || this.hunt.useShovel();
     p.setUpgrades(look.upgrades ?? {});
     p.camera.active = this.cameraActive;
     p.props = this.props;
@@ -287,7 +292,7 @@ export class Land implements Tickable {
     if (!this.assets) return;
     this.player?.fixed(dt);
     this.squad.fixed(dt);
-    this.hunt.fixed(dt);
+    this.hunt.fixed();
     this.dig.fixed(dt);
     this.tickPorters();
     for (const s of this.skirmishes) s.fixed(dt);
@@ -464,6 +469,8 @@ export class Land implements Tickable {
       if (t.t > 0.14) { this.tracers.splice(i, 1); continue; }
       m.tracer(t.a, t.b, TRACER, 1 - t.t / 0.14);
     }
+    // Aiming a bomb: its arc and the blast ring where it comes down.
+    if (p?.alive) p.bomb.draw(m, this.ground, now);
     m.end();
   }
 
@@ -513,5 +520,6 @@ export class Land implements Tickable {
     this.props?.dispose();
     this.combat?.dispose();
     this.o.engine.canvas.removeEventListener('pointerdown', this.onPointer);
+    this.offCommands();
   }
 }

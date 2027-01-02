@@ -13,7 +13,7 @@ import { Vfx } from '@game/render/vfx';
 import { U } from '@game/render/shared';
 import { texture, vec3 } from 'three/tsl';
 
-const KINDS: VfxKind[] = ['muzzle', 'cannonSmoke', 'splash', 'bigSplash', 'spray', 'explosion', 'splinters', 'sparks', 'dirt', 'dust', 'coins', 'hit', 'ember'];
+const KINDS: VfxKind[] = ['muzzle', 'cannonSmoke', 'splash', 'bigSplash', 'spray', 'explosion', 'splinters', 'sparks', 'dirt', 'sand', 'dust', 'coins', 'hit', 'ember'];
 
 /** Planks with a little grain, so the soft particle edges and lighting have something to sit on. */
 function deckTexture() {

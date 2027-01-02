@@ -100,19 +100,19 @@ export class IslandProps {
     const seg = 14;
     g.color = [0.32, 0.24, 0.17];
     const y = this.ground(p.x, p.z);
-    const c = g.vert(p.x, y - 0.55, p.z, 0, 1, 0, 0.5, 0.5);
+    const c = g.vert(p.x, y - 0.35, p.z, 0, 1, 0, 0.5, 0.5);
     for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2, x = p.x + Math.cos(a) * 1.15, z = p.z + Math.sin(a) * 1.15;
+      const a = (i / seg) * Math.PI * 2, x = p.x + Math.cos(a) * 0.8, z = p.z + Math.sin(a) * 0.8;
       g.vert(x, this.ground(x, z) + 0.02, z, 0, 1, 0, 0, 0);
     }
     for (let i = 0; i < seg; i++) g.tri(c, c + 2 + i, c + 1 + i);
     g.color = [0.5, 0.38, 0.27];
     const ring: THREE.Vector3[] = [];
     for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2, x = p.x + Math.cos(a) * 1.7, z = p.z + Math.sin(a) * 1.7;
-      ring.push(new THREE.Vector3(x, this.ground(x, z) + 0.05, z));
+      const a = (i / seg) * Math.PI * 2, x = p.x + Math.cos(a) * 1.2, z = p.z + Math.sin(a) * 1.2;
+      ring.push(new THREE.Vector3(x, this.ground(x, z) + 0.03, z));
     }
-    g.tube(ring, ring.map((_, i) => 0.3 + 0.15 * Math.sin(i * 2.3)), 6, 1, 0.5, () => 0, false);
+    g.tube(ring, ring.map((_, i) => 0.11 + 0.05 * Math.sin(i * 2.3)), 6, 1, 0.5, () => 0, false);
     if (this.holeMesh) { this.holeMesh.geometry.dispose(); this.holeMesh.removeFromParent(); }
     this.holeMesh = new THREE.Mesh(g.build({ color: true }), propMaterials().mats.rock);
     this.holeMesh.receiveShadow = true;

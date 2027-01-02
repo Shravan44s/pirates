@@ -204,7 +204,8 @@ export class Islands implements IslandsAPI {
     const site = rt.info.digSites.find((s) => s.id === siteId)!;
     rt.dug.add(siteId);
     this.pendingDug.delete(siteId);
-    rt.terrain.dent(site.pos.x, site.pos.z, 2.4, 1.1);
+    // The size of the hole the captain digs (dig.ts): he stands at its edge, not inside a crater.
+    rt.terrain.dent(site.pos.x, site.pos.z, 1.5, 0.5);
     rt.props?.addHole(site.pos);
     if (this.physics && rt.collider) {
       this.physics.world.removeCollider(rt.collider, false);

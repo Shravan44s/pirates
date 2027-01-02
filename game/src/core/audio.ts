@@ -17,7 +17,7 @@
  *             explosion fire_loop(loop) sail_flap rope_creak anchor_drop ship_bell
  *   combat    sword_swing sword_clash sword_hit parry pistol_fire pistol_reload musket_fire
  *   movement  footstep_sand footstep_wood footstep_grass water_wade swim
- *   treasure  dig_shovel chest_open coins gem_sparkle
+ *   treasure  dig_shovel sand_toss sand_thud chest_open coins gem_sparkle
  *   voices    grunt_hurt death crowd_cheer
  *   world     thunder gull drum_alert bomb_fuse(loop)
  *   interface ui_click ui_hover ui_buy ui_toast

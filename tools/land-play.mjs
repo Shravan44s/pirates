@@ -139,7 +139,7 @@ if (only.includes('melee')) {
 if (only.includes('guns')) {
   const { page, state, errors } = await open('marines=0&rivals=0&crew=0');
   await page.mouse.move(640, 360);
-  for (const [key, gun] of [['Digit2', 'pistol'], ['Digit3', 'musket']]) {
+  for (const [key, gun] of [['Digit2', 'pistol'], ['Digit5', 'musket']]) {
     await page.keyboard.press(key);
     await sleep(300);
     let s = await state();

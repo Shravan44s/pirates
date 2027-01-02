@@ -90,6 +90,8 @@ export const SOUNDS = {
 
   // Treasure
   dig_shovel: { files: 4, gain: 0.55, pitch: 0.1, vol: 0.15, voices: 3, range: 'near', cooldown: 0.1 },
+  sand_toss: { synth: ['sandToss', 3], gain: 0.42, pitch: 0.08, vol: 0.15, voices: 3, range: 'near', cooldown: 0.1 },
+  sand_thud: { synth: ['sandThud', 3], gain: 0.5, pitch: 0.08, vol: 0.15, voices: 3, range: 'near', cooldown: 0.1 },
   chest_open: { files: 2, gain: 0.7, pitch: 0.04, voices: 2, range: 'near', reverb: 0.1 },
   coins: { files: 4, gain: 0.55, pitch: 0.08, vol: 0.15, voices: 4, range: 'near', cooldown: 0.05 },
   gem_sparkle: { synth: ['sparkle', 3], gain: 0.4, pitch: 0.03, voices: 3, range: 'near', reverb: 0.3, cooldown: 0.05 },

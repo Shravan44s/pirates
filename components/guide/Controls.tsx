@@ -45,12 +45,15 @@ export const CHAPTERS: Chapter[] = [
     id: 'shoot', title: 'Fighting, shooting and reloading', layout: 'land',
     lead: 'The cutlass never runs out. The flintlock hits hard from range, but it holds one shot: reload after every one.',
     rows: [
-      { what: 'Cutlass', keys: ['1'], pad: ['Y'], touch: ['pistol'], note: 'The pistol button swaps back' },
+      { what: 'Cutlass', keys: ['1'], pad: ['Y'], touch: ['pistol'], note: 'Q (or Y) takes out the next item; tap a slot on the bar' },
       { what: 'Flintlock pistol', keys: ['2'], pad: ['Y'], touch: ['pistol'] },
+      { what: 'Powder bomb in hand', keys: ['3'], pad: ['Y'], touch: ['hud-bar'], note: 'Aim to see where it lands, attack to throw' },
+      { what: 'Shovel', keys: ['4'], pad: ['Y'], touch: ['hud-bar'], note: 'Attack digs where you stand' },
+      { what: 'Musket or blunderbuss', keys: ['5'], pad: ['Y'], touch: ['longgun'], note: 'Once bought at the shipyard' },
       { what: 'Attack / shoot', keys: ['LMB'], pad: ['RT'], touch: ['attack'] },
       { what: 'Aim the pistol', keys: ['RMB'], pad: ['LT'], touch: ['drag'] },
       { what: 'Reload', keys: ['R'], pad: ['X'], touch: ['reload'] },
-      { what: 'Throw a powder bomb', keys: ['G'], pad: ['LB'], touch: ['bomb'] },
+      { what: 'Throw a powder bomb', keys: ['G'], pad: ['LB'], touch: ['bomb'], note: 'From any weapon' },
     ],
   },
   {
@@ -71,6 +74,7 @@ const TOUCH_WORDS: Record<string, { icon: string; label: string }> = {
   'hud-map': { icon: 'map', label: 'Map button, top right' },
   interact: { icon: 'hand', label: 'Gold action button' },
   ammo: { icon: 'round', label: 'Shot' },
+  'hud-bar': { icon: 'swords', label: 'Tap its slot on the weapon bar' },
 };
 
 function touchPad(id: string): Pad | undefined {
@@ -100,7 +104,7 @@ function Glyphs({ row, device }: { row: Row; device: Device }) {
 /* ---------------------------------------------------------------- illustrations */
 
 const KB_ROWS: { k: string; w?: number }[][] = [
-  [{ k: 'Esc', w: 1.3 }, { k: '' , w: 0.4 }, { k: '1' }, { k: '2' }, { k: '3' }],
+  [{ k: 'Esc', w: 1.3 }, { k: '' , w: 0.4 }, { k: '1' }, { k: '2' }, { k: '3' }, { k: '4' }, { k: '5' }],
   [{ k: 'Tab', w: 1.5 }, { k: 'Q' }, { k: 'W' }, { k: 'E' }, { k: 'R' }, { k: 'T' }],
   [{ k: '', w: 1.8 }, { k: 'A' }, { k: 'S' }, { k: 'D' }, { k: 'F' }, { k: 'G' }],
   [{ k: 'Shift', w: 2.3 }, { k: 'Z' }, { k: 'X' }, { k: 'C' }, { k: 'V' }, { k: 'B' }, { k: 'N' }, { k: 'M' }],

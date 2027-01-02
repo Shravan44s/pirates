@@ -1,8 +1,8 @@
 /**
  * A treasure hunt with a map: the map shows the island, its landmarks, the clue and a circle (25-40 m) somewhere around
- * the chest, never centred on it. Inside the circle a hot/cold gauge warms as the captain nears the spot; holding
- * interact searches the ground (a puff of sand and a word on how close it is). A search within 2.5 m of the chest
- * finds it, and digging (dig.ts) takes over from there.
+ * the chest, never centred on it. Inside the circle a hot/cold gauge warms as the captain nears the spot; interact (or
+ * attack with the shovel in hand) makes a test scoop, and where the blade bites says how close it is. A scoop within
+ * 2.5 m of the chest hits wood, and digging (dig.ts) takes over from there: keep holding interact.
  *
  *   land.hunt.start({ site, island, title: 'The Gull's Rest hoard' });
  *   land.hunt.onFound = (siteId) => ...;   // the chest was opened
@@ -18,6 +18,7 @@ import { hud } from '../ui-bridge/store';
 import type { GroundFn } from './character';
 import type { Dig, Prompt } from './dig';
 import type { Player } from './player';
+import { STANCE } from './shovel';
 
 export interface HuntOptions {
   site: DigSite;
@@ -30,7 +31,7 @@ export interface HuntOptions {
   clue?: string;
 }
 
-const SEARCH_TIME = 0.8, FIND = 2.5;
+const FIND = 2.5;
 
 export interface HuntServices {
   engine: Engine;
@@ -53,9 +54,8 @@ export class Hunt {
   lastVerdict = '';
 
   private found = false;
-  private searchT = 0;
-  private searching = false;
-  private coolT = 0;
+  /** A test scoop is under way. */
+  private probing = false;
   private inside = false;
   private shownHeat = '';
 
@@ -96,7 +96,7 @@ export class Hunt {
 
   /** Puts the map away (leaving the island). */
   stop() {
-    if (this.searching) this.endSearch();
+    this.probing = false;
     this.site = null;
     this.prompt = null;
     this.inside = false;
@@ -114,7 +114,7 @@ export class Hunt {
     this.onFound?.(siteId);
   }
 
-  fixed(dt: number) {
+  fixed() {
     this.prompt = null;
     const p = this.s.player(), site = this.site;
     if (!p || !site || this.found) return;
@@ -123,16 +123,21 @@ export class Hunt {
     const d = Math.hypot(p.pos.x - site.pos.x, p.pos.z - site.pos.z);
     if (inCircle !== this.inside) { this.inside = inCircle; if (!inCircle) { this.shownHeat = ''; hud.set({ hunt: null }); } }
     if (inCircle || this.revealed) this.showHeat(d);
-    this.coolT -= dt;
-    if (this.revealed || !inCircle || !p.alive || p.carrying || p.isSwimming) { if (this.searching) this.endSearch(); return; }
+    if (this.revealed || !inCircle || !p.alive || p.carrying || p.isSwimming) return;
     const canStart = !p.locked && p.action === 'free';
-    if (this.searching || canStart) this.prompt = { text: 'Search', action: 'interact', hold: true, progress: this.searchT / SEARCH_TIME };
-    if (input.down('interact') && this.coolT <= 0 && (this.searching || canStart)) {
-      if (!this.searching) this.beginSearch(p);
-      this.searchT += dt;
-      if (this.searchT >= SEARCH_TIME) this.probe(p, d);
-    } else if (this.searching) this.endSearch();
-    if (this.searching) input.consume('interact');
+    if (this.probing || canStart) this.prompt = { text: 'Search', action: 'interact', hold: true, progress: this.probing ? p.rig.progress : 0 };
+    // Held, the scoops go on one after another.
+    if (!this.probing && canStart && input.down('interact')) this.search(p);
+    if (this.probing) input.consume('interact');
+  }
+
+  /** Attack with the shovel in hand inside the circle: search. True if it took the job. */
+  useShovel() {
+    const p = this.s.player();
+    if (!p || !this.site || this.found || this.revealed || this.probing) return false;
+    if (Math.hypot(p.pos.x - this.circle.x, p.pos.z - this.circle.z) >= this.circle.r + 2) return false;
+    this.search(p);
+    return this.probing;
   }
 
   private showHeat(d: number) {
@@ -144,36 +149,27 @@ export class Hunt {
     hud.set({ hunt: { heat: this.revealed ? 1 : Math.round(heat * 100) / 100, label } });
   }
 
-  private beginSearch(p: Player) {
-    this.searching = true;
-    this.searchT = 0;
-    p.locked = true;
-    p.char.play('pickup', { speed: 0.9, fade: 0.15, blendOut: 0.25 });
+  /** A test scoop just in front of him: where the blade bites tells how close the chest is. */
+  private search(p: Player) {
+    const at = new THREE.Vector3(p.pos.x + Math.sin(p.yaw) * STANCE, 0, p.pos.z + Math.cos(p.yaw) * STANCE);
+    at.y = this.s.ground(at.x, at.z);
+    this.probing = p.scoop(at, 'test', {
+      bite: (tip) => this.probe(tip),
+      end: () => { this.probing = false; },
+    });
   }
 
-  private endSearch() {
-    this.searching = false;
-    this.searchT = 0;
-    const p = this.s.player();
-    if (p) p.locked = false;
-  }
-
-  /** The shovel goes in: how close is it? */
-  private probe(p: Player, d: number) {
+  /** The blade goes in: how close is it? */
+  private probe(at: THREE.Vector3) {
+    const site = this.site;
+    if (!site || this.found) return;
     this.searches++;
-    const at = new THREE.Vector3(p.pos.x + Math.sin(p.yaw) * 0.6, 0, p.pos.z + Math.cos(p.yaw) * 0.6);
-    at.y = this.s.ground(at.x, at.z) + 0.05;
-    this.s.vfx.emit('dirt', at, { scale: 0.45, count: 8 });
-    this.s.vfx.emit('dust', at, { scale: 0.6 });
-    this.s.audio.play('dig_shovel', { pos: at, rate: 1.1 });
-    this.endSearch();
-    this.coolT = 0.35;
+    const d = Math.hypot(at.x - site.pos.x, at.z - site.pos.z);
     if (d < FIND) {
       this.lastVerdict = 'The shovel hits wood!';
       this.s.audio.play('chest_open', { pos: at, volume: 0.35, rate: 1.6 });
+      // Keep holding interact: the dig begins when this scoop is out.
       this.s.dig.reveal();
-      // Keep holding: the dig begins straight away.
-      this.coolT = 0;
     } else this.lastVerdict = d < 6 ? 'Loose sand... it must be very close!' : d < 14 ? 'Just sand... but warmer.' : 'Just sand...';
     hud.toast(this.lastVerdict, d < FIND ? 'loot' : 'info', 2200);
   }

@@ -2,7 +2,8 @@
  * The captain comes ashore on Gull's Rest into a battle already raging: Armada marines and rival pirates trading volleys
  * behind cover, the crew at his side, and a treasure map in hand. Real island, sea, sky and post.
  *   WASD move, mouse look (click to lock), Shift sprint, Space jump, V dodge, LMB attack / fire, RMB block / aim,
- *   1 cutlass, 2 pistol, 3 musket / blunderbuss, R reload, G grenade, E search / dig / open.
+ *   1 cutlass, 2 pistol, 3 powder bomb (RMB aims, LMB throws), 4 shovel (LMB digs), 5 musket / blunderbuss, Q next item,
+ *   R reload, G quick bomb, E search / dig / open.
  *   ?marines=6 ?rivals=4 ?crew=3 ?level=1 ?own=0 (only cutlass and pistol) ?t=<hour> ?island=<id> ?traps=3 ?robot=1
  * window.__bench: state() (numbers for tests), robot() (plays it with key presses dispatched through the page).
  */
@@ -139,7 +140,7 @@ export default async function landbattle(engine: Engine, params: URLSearchParams
       engine.input.addLook(-dy * 0.35, 0);
       if (h.cue?.action === 'dodge') tap('KeyV');
       const gunRange = best && bd > 10 && bd < 35;
-      if (gunRange && p.owned.includes('musket') && p.weapon !== 'musket' && p.guns.musket.loaded) tap('Digit3');
+      if (gunRange && p.owned.includes('musket') && p.weapon !== 'musket' && p.guns.musket.loaded) tap('Digit5');
       if (!gunRange && p.weapon !== 'cutlass' && bd < 7) tap('Digit1');
       const d = best ? bd : Math.hypot(goal.x - p.pos.x, goal.z - p.pos.z);
       const walk = best ? (p.weapon === 'cutlass' ? d > 2.2 : d > 14) : d > 2;
@@ -147,8 +148,8 @@ export default async function landbattle(engine: Engine, params: URLSearchParams
       key('KeyA', walk && dy > 0.35);
       key('KeyD', walk && dy < -0.35);
       key('ShiftLeft', walk && d > 12);
-      if (best && p.weapon !== 'cutlass') {
-        mouse(2, p.guns[p.weapon].loaded && Math.abs(dy) < 0.3);
+      if (best && p.gun) {
+        mouse(2, p.gun.loaded && Math.abs(dy) < 0.3);
         if (p.aiming && (t * 10) % 8 < 1) { mouse(0, true); setTimeout(() => mouse(0, false), 50); }
       } else mouse(2, false);
       if (best && p.weapon === 'cutlass' && d < 6 && (t * 10) % 3 < 1) { mouse(0, true); setTimeout(() => mouse(0, false), 50); }

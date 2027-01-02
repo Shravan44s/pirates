@@ -60,10 +60,16 @@ export interface HudState {
     reload?: number;
     /** The loading step under way: 'Powder' | 'Ball' | 'Ramrod' | 'Prime', or null. */
     reloadStage?: string | null;
-    /** The weapons the captain owns, in wheel order (1 cutlass, 2 pistol, 3 cycles the long guns). */
+    /** The hand weapons the captain owns (cutlass, pistol, long guns). The weapon bar's slots are in land/loadout.ts. */
     weapons?: Weapon[];
     /** Grenades owned: 0..1 until the next one is ready (undefined: none owned). */
     grenade?: number;
+    /** Seconds until the next powder bomb is ready, while one is on its way. */
+    bombIn?: number;
+    /** In deep water (hand items cannot be changed). */
+    swimming?: boolean;
+    /** The last hand item that could not be taken out, and a counter that bumps each time (the bar shakes its slot). */
+    refused?: { weapon: Weapon; n: number };
   };
   ship: {
     name: string; hull: number; maxHull: number; sails: number; sailLevel: 0 | 1 | 2 | 3; speedKnots: number; heading: number;
