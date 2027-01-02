@@ -4,7 +4,7 @@
  * often the captain may be shot at (so a firefight is loud, not lethal).
  */
 import * as THREE from 'three/webgpu';
-import { angleDiff } from '../core/math';
+import { angleDiff, damp } from '../core/math';
 import { hostile, type Fighter, type Team } from './combat';
 import { Npc, followSlot, type NpcKind, type SquadServices } from './enemies';
 
@@ -42,6 +42,9 @@ export class Squad {
   readonly everyone: Fighter[] = [];
   readonly bands: Band[] = [];
   leader: Fighter | null = null;
+  /** How fast the captain goes (m/s, smoothed) and how long he has stood still (s): the crew keep his pace and, while he stands about, find something to do. */
+  leaderSpeed = 0;
+  leaderStill = 0;
   onKilled: (n: Npc) => void = () => {};
   /** Called when a band makes ready (the officer's shout). */
   onVolley: (b: Band) => void = () => {};
@@ -49,6 +52,7 @@ export class Squad {
   private covers: { pos: THREE.Vector3; user: Npc | null }[] = [];
   private seed = 1;
   private time = 0;
+  private readonly leaderAt = new THREE.Vector3(NaN, 0, 0);
   private heroShotAt = -10;
 
   constructor(private s: SquadServices) {}
@@ -210,6 +214,14 @@ export class Squad {
 
   fixed(dt: number) {
     this.time += dt;
+    const L = this.leader;
+    if (L) {
+      // A jump of several metres in one step is a teleport (boarding, a cutscene), not speed.
+      const d = Math.hypot(L.pos.x - this.leaderAt.x, L.pos.z - this.leaderAt.z);
+      this.leaderSpeed = damp(this.leaderSpeed, d < 2 ? d / dt : 0, 8, dt);
+      this.leaderStill = this.leaderSpeed < 0.3 ? this.leaderStill + dt : 0;
+      this.leaderAt.copy(L.pos);
+    }
     for (const b of this.bands) b.step(this.time);
     for (const n of this.npcs) n.fixed(dt, this);
     // The dead sink into the sand after a while.
