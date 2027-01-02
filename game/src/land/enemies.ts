@@ -19,6 +19,7 @@ import type { Engine } from '../core/engine';
 import type { Character, GroundFn } from './character';
 import { BladeSweep, hostile, type CombatWorld, type Fighter, type Hit, type HitResult, type Team } from './combat';
 import { Loader, isLongGun, musketMuzzle, type GunKind } from './guns';
+import { Life } from './life';
 import type { Band, Squad } from './squad';
 
 export type NpcKind = 'marine' | 'officer' | 'rival' | 'crew';
@@ -97,6 +98,8 @@ export class Npc implements Fighter {
   firedAt = -100;
   /** Who hurt this fighter last (to credit kills). */
   lastHitBy: Fighter | null = null;
+  /** What this one does while nobody is fighting (land/life.ts). */
+  readonly life: Life;
 
   private vel = new THREE.Vector2();
   private goal = new THREE.Vector3();
@@ -123,10 +126,14 @@ export class Npc implements Fighter {
   private body: RAPIER.RigidBody;
   private rng: Rng;
   private lastYaw = 0;
+  private readonly lookAt = new THREE.Vector3();
+  /** Drew steel on an alarm: the guard pose comes off when the fight starts. */
+  private drawn = false;
 
   constructor(readonly char: Character, readonly kind: NpcKind, readonly level: number, at: THREE.Vector3, private s: SquadServices, seed: number) {
     const st = STATS[kind];
     this.rng = new Rng(seed);
+    this.life = new Life(seed);
     this.team = teamOf(kind);
     this.maxHp = this.hp = Math.round(st.hp * (1 + 0.2 * (level - 1)));
     this.mode = kind === 'crew' ? 'follow' : 'idle';
@@ -199,6 +206,8 @@ export class Npc implements Fighter {
     this.coolT -= dt;
     this.shootT -= dt;
     this.thinkT -= dt;
+    if ((this.mode !== 'idle' && this.mode !== 'follow') || this.porter || this.act !== 'none') this.life.off(this);
+    if (this.drawn && this.mode !== 'alert') { this.drawn = false; c.setUpper(null, { fade: 0.3 }); }
     if (this.thinkT <= 0) { this.thinkT = this.far ? 0.5 : 0.2; this.think(squad); }
     switch (this.act) {
       case 'attack': this.attacking(); break;
@@ -235,7 +244,13 @@ export class Npc implements Fighter {
       const near = squad.nearestFoe(this, this.stats.sight * 1.5);
       if (!this.target || !this.target.alive) this.target = near;
       else if (near && near !== this.target && near.pos.distanceTo(me) + 4 < this.target.pos.distanceTo(me) && this.act === 'none') { squad.release(this); this.target = near; }
-      if (!this.target) { squad.release(this); this.mode = this.team === 'crew' ? 'follow' : 'idle'; this.holster(); }
+      if (!this.target) {
+        squad.release(this);
+        this.mode = this.team === 'crew' ? 'follow' : 'idle';
+        this.holster();
+        // The crew cheer a fight won (no one left standing against them anywhere near).
+        if (this.team === 'crew' && !squad.nearestFoe(this, 45)) this.life.cheer(this);
+      }
       // A crewman breaks off if the captain wanders away.
       if (this.team === 'crew' && squad.leader && squad.leader.pos.distanceTo(me) > 26) { squad.release(this); this.target = null; this.mode = 'follow'; }
     }
@@ -251,8 +266,17 @@ export class Npc implements Fighter {
     if (this.mode === 'fight' || this.mode === 'alert') return;
     this.mode = 'alert';
     this.waitT = this.team === 'crew' ? 0.1 : this.rng.range(0.3, 0.6);
-    if (this.team !== 'crew') this.char.flinch('railCall', { speed: 1.6 });
-    for (const o of squad.npcs) if (o !== this && o.team === this.team && o.mode === 'idle' && o.pos.distanceTo(this.pos) < 18) { o.target = this.target; o.mode = 'alert'; o.waitT = this.rng.range(0.4, 1.0); }
+    this.life.off(this);
+    // The one who saw them shouts and calls the others; they turn, scowl and take up their blades.
+    if (this.team !== 'crew') { this.char.flinch('railCall', { speed: 1.6 }); this.char.face.express('shout', 1.2); this.char.face.say(0.9); }
+    for (const o of squad.npcs) {
+      if (o === this || o.team !== this.team || o.mode !== 'idle' || o.pos.distanceTo(this.pos) >= 18) continue;
+      o.target = this.target; o.mode = 'alert'; o.waitT = this.rng.range(0.4, 1.0);
+      o.life.off(o);
+      o.char.face.express('angry', 2);
+      o.char.setUpper('swordIdle', { fade: 0.25 });
+      o.drawn = true;
+    }
   }
 
   /** What to do this step when not in the middle of an action; returns the wanted speed. */
@@ -261,31 +285,36 @@ export class Npc implements Fighter {
     const st = this.stats, t = this.target;
     switch (this.mode) {
       case 'idle': {
-        if (this.pos.distanceTo(this.goal) < 0.6 || this.waitT > 0) {
-          this.waitT -= dt;
-          if (this.waitT <= 0 && this.rng.chance(dt * 0.4)) {
-            const a = this.rng.range(0, Math.PI * 2), r = this.rng.range(1.5, 7);
-            this.goal.set(this.home.x + Math.cos(a) * r, 0, this.home.z + Math.sin(a) * r);
-            this.waitT = 0;
-          } else return 0;
-        }
-        return 1.4;
+        // A camp at rest: watch, a beat, work, a chat (land/life.ts), until someone is seen.
+        const v = this.life.camp(dt, this, this.home, squad.npcs);
+        if (v > 0) this.goal.copy(this.life.spot);
+        return v;
       }
       case 'follow': {
         const L = squad.leader;
         if (!L) return 0;
         // Fall in behind the captain in a chevron that widens with each row, leaving the camera's line clear.
-        const crew = squad.npcs.filter((n) => n.team === 'crew');
-        const i = crew.indexOf(this), [row, lat] = followSlot(i);
-        this.goal.set(L.pos.x - Math.sin(L.yaw) * row + Math.cos(L.yaw) * lat, 0, L.pos.z - Math.cos(L.yaw) * row - Math.sin(L.yaw) * lat);
-        const d = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z);
-        if (d < 0.8) {
+        let i = 0;
+        for (const n of squad.npcs) { if (n === this) break; if (n.team === 'crew') i++; }
+        const [row, lat] = followSlot(i), life = this.life;
+        _v.set(L.pos.x - Math.sin(L.yaw) * row + Math.cos(L.yaw) * lat, 0, L.pos.z - Math.cos(L.yaw) * row - Math.sin(L.yaw) * lat);
+        const d = Math.hypot(_v.x - this.pos.x, _v.z - this.pos.z);
+        // The captain stands about: each finds something to do; when he sets off, each comes back a moment after the other.
+        if (squad.leaderSpeed < 0.8 && d < (life.busy ? 14 : 7) && (life.busy || (squad.leaderStill > life.patience && d < 1.5))) {
+          const v = life.crew(dt, this, _v, squad.npcs);
+          if (v > 0) this.goal.copy(life.spot);
+          return v;
+        }
+        if (!life.leave(dt, this)) return 0;
+        this.goal.copy(_v);
+        if (d < 0.8 && squad.leaderSpeed < 0.5) {
           // In place: keep watch outward, each man to his own side.
           _d.subVectors(this.pos, L.pos).setY(0);
           if (_d.lengthSq() > 0.01) this.faceTo(_a.copy(this.pos).add(_d), dt, 2.5);
           return 0;
         }
-        return clamp(d * 1.4, 1.2, st.speed * 1.6);
+        // The captain's pace, a little faster the further behind, each man at his own (no stop-and-go, no lockstep).
+        return clamp(squad.leaderSpeed * life.pace + (d - 0.6) * 1.1, 0, st.speed * 1.6 * life.pace);
       }
       case 'alert':
         this.waitT -= dt;
@@ -596,6 +625,8 @@ export class Npc implements Fighter {
     wz += this.avoid.y * speed;
     this.vel.x = damp(this.vel.x, wx, 8, dt);
     this.vel.y = damp(this.vel.y, wz, 8, dt);
+    // Standing: a real stop (a damped speed never quite reaches zero, and the figure would creep).
+    if (wx * wx + wz * wz < 0.0025 && this.vel.lengthSq() < 0.0025) this.vel.set(0, 0);
     const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.y * dt;
     // Never walk into deep water.
     if (this.s.water(nx, nz) - this.s.ground(nx, nz) < 0.7) { this.pos.x = nx; this.pos.z = nz; }
@@ -709,10 +740,14 @@ export class Npc implements Fighter {
     c.root.position.lerpVectors(this.prev, this.pos, alpha);
     c.root.rotation.y = dampAngle(c.root.rotation.y, this.yaw, 14, dt);
     c.speed = this.mode === 'dead' || this.act === 'attack' || this.act === 'knocked' ? 0 : this.vel.length();
+    // Aiming, loading or guarding keep the chest on the target; the porter beside the chest faces the way it goes: the
+    // legs step sideways or backwards under them.
+    c.strafe = this.act === 'aim' || this.act === 'reload' || this.act === 'block' || !!this.porter?.lead;
     c.cameraDistance = camera.position.distanceTo(c.root.position);
     this.far = c.cameraDistance > 45;
     c.setShadows(c.cameraDistance < 40);
-    c.lookTarget = this.target && this.alive && this.mode !== 'idle' ? _v.copy(this.target.pos).setY(this.target.pos.y + 1.5).clone() : null;
+    const t = this.target, life = this.life;
+    c.lookTarget = t && this.alive && this.mode !== 'idle' ? this.lookAt.set(t.pos.x, t.pos.y + 1.5, t.pos.z) : life.looking ? life.look : null;
     c.look.flash = damp(c.look.flash, 0, 10, dt);
     c.update(dt);
   }
