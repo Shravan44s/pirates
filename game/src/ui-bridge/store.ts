@@ -95,7 +95,8 @@ export interface HudState {
   fade: number;
   /** Letterbox bars for cutscenes. */
   cinematic: boolean;
-  stats: { fps: number; backend: string; tier: string };
+  /** width/height: the canvas in pixels; scale: the fraction of it the 3D scene is drawn at (dynamic resolution). */
+  stats: { fps: number; backend: string; tier: string; width?: number; height?: number; scale?: number };
   /** Shipyard: owned ships, upgrade levels and ammo. The UI hides purchase state until this is set. */
   owned?: Owned;
   /** Operations board at the hideout. */

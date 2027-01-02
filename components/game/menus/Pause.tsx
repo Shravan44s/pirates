@@ -2,6 +2,7 @@
 
 import { motion } from 'motion/react';
 import { commands } from '@game/ui-bridge/store';
+import type { ResolutionChoice } from '@game/core/resolution';
 import { Icon } from '@/components/ui/Icon';
 import { DEFAULT_SETTINGS, resetSettings, setSetting, useSettings, type QualityChoice, type Settings } from '../settings';
 import { openMenu, resume, useHud, useHudShallow, useTouchUi } from '../useHud';
@@ -117,7 +118,7 @@ function Toggle({ k }: { k: keyof Settings }) {
   );
 }
 
-function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+function Segmented<T extends string>({ value, options, onChange }: { id: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <GlideGroup on={value} className="flex flex-wrap justify-end gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/5">
       {options.map((o) => (
@@ -141,8 +142,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const mult = (v: number) => `${v.toFixed(1)}×`;
 
+/** What the Resolution row says under its label: the choice, then what is drawn right now. */
+function resolutionHint(choice: ResolutionChoice, w?: number, h?: number, scale?: number) {
+  const what = choice === 'auto' ? 'Auto: as sharp as your screen and frame rate allow, up to 4K' : choice === 'native' ? "Native: every pixel your screen has" : 'Caps the pixels drawn; lower is faster';
+  if (!w || !h) return what;
+  const scene = scale !== undefined && scale < 0.995 ? `, scene at ${Math.round(scale * 100)}% and upscaled` : '';
+  return `${what}. Now ${w} × ${h}${scene}`;
+}
+
 export function SettingsMenu() {
   const quality = useSettings((s) => s.quality);
+  const resolution = useSettings((s) => s.resolution);
+  const stats = useHudShallow((s) => ({ w: s.stats.width, h: s.stats.height, scale: s.stats.scale }));
   const from = useHud((s) => s.mode);
   const back = () => (from === 'title' ? openMenu(null) : openMenu('pause'));
   return (
@@ -157,9 +168,18 @@ export function SettingsMenu() {
         <Section title="Graphics">
           <Row label="Quality" hint="Auto picks the best your device can hold at a steady frame rate">
             <Segmented<QualityChoice>
+              id="quality"
               value={quality}
               onChange={(v) => setSetting('quality', v)}
               options={[{ id: 'auto', label: 'Auto' }, { id: 'low', label: 'Low' }, { id: 'medium', label: 'Med' }, { id: 'high', label: 'High' }, { id: 'ultra', label: 'Ultra' }]}
+            />
+          </Row>
+          <Row label="Resolution" hint={resolutionHint(resolution, stats.w, stats.h, stats.scale)}>
+            <Segmented<ResolutionChoice>
+              id="resolution"
+              value={resolution}
+              onChange={(v) => setSetting('resolution', v)}
+              options={[{ id: 'auto', label: 'Auto' }, { id: '1080p', label: '1080p' }, { id: '1440p', label: '1440p' }, { id: '4k', label: '4K' }, { id: 'native', label: 'Native' }]}
             />
           </Row>
           <Row label="Show frame rate"><Toggle k="showFps" /></Row>
@@ -179,7 +199,7 @@ export function SettingsMenu() {
           <Row label="Fade the HUD when idle at sea"><Toggle k="autoHide" /></Row>
           <Row label="Subtitles"><Toggle k="subtitles" /></Row>
         </Section>
-        <p className="px-2 pb-2 text-center text-[11px] text-parchment/35">Saved on this device. Defaults: quality {DEFAULT_SETTINGS.quality}, look speed {DEFAULT_SETTINGS.mouseSens}×.</p>
+        <p className="px-2 pb-2 text-center text-[11px] text-parchment/35">Saved on this device. Defaults: quality {DEFAULT_SETTINGS.quality}, resolution {DEFAULT_SETTINGS.resolution}, look speed {DEFAULT_SETTINGS.mouseSens}×.</p>
       </div>
     </MenuScreen>
   );

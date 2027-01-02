@@ -1,9 +1,15 @@
 /**
  * Post-processing: a RenderPipeline installed as engine.renderFn.
- *   scene pass (MRT normal/velocity only when GTAO or TRAA need them) -> GTAO (high+) -> TRAA (high) -> bloom ->
- *   sun shafts (high) -> depth of field (when focused) -> underwater tint -> colour grade (by time of day and weather)
- *   -> AgX tone mapping -> FXAA (low/medium) -> vignette, film grain, damage pulse, flash, fade.
- * Works on the WebGL2 fallback by skipping GTAO, TRAA and the sun shafts there.
+ *   scene pass at the engine's render scale (MRT normal/velocity only when GTAO or TAAU need them) -> GTAO (high+) ->
+ *   TAAU (high+: temporal anti-aliasing that also upscales the scene to the full output) -> bloom -> sun shafts (high) ->
+ *   depth of field (when focused) -> underwater tint -> colour grade (by time of day and weather) -> AgX tone mapping ->
+ *   FXAA (low/medium) -> contrast-adaptive sharpening -> vignette, film grain, damage pulse, flash, fade.
+ * Works on the WebGL2 fallback by skipping GTAO, TAAU and the sun shafts there.
+ *
+ * Resolution: only the scene pass (and the AO that reads it) follows the render scale, so dynamic resolution never
+ * resizes the canvas or the temporal history. Everything measured in pixels is sized from the output instead, so the
+ * look is the same at 1080p and 4K: bloom and the sun shafts always run on about 960 x 540 texels (fed by a half-size
+ * copy so highlights do not flicker), the depth-of-field blur and the TAAU motion limit scale with the output height.
  *
  *   const post = engine.add(new Post(engine));
  *   post.flash(color, 0.6); post.damage(0.5); post.fade(1); post.setFocus(12) / post.setFocus(null)
@@ -11,17 +17,18 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, clamp, unpackRGBToNormal, int, packNormalToRGB, float, hash, length, luminance, max, mix, mrt, normalView, output, pass, pow,
-  renderOutput, rtt, sample, screenCoordinate, screenUV, smoothstep, uniform, vec2, vec3, vec4, velocity,
+  renderOutput, rtt, sample, screenCoordinate, screenUV, smoothstep, uniform, uv, vec2, vec3, vec4, velocity,
 } from 'three/tsl';
-import type { Node } from 'three/webgpu';
+import type { Node, PassNode, RTTNode } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { radialBlur } from 'three/addons/tsl/display/radialBlur.js';
-import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { damp, lerp, smoothstep as smoothstepN } from '../core/math';
 import type { Quality, Tickable } from '../core/types';
+import { rcas } from './sharpen';
 import { U } from './shared';
 
 export interface PostHost {
@@ -31,10 +38,29 @@ export interface PostHost {
   quality: Quality;
   renderFn: () => void;
   stats: { backend: 'webgpu' | 'webgl2' };
+  /** Dynamic resolution: draw the scene at this fraction of the output (Engine.renderScale). */
+  readonly renderScale?: number;
+  /** Set to true here: the post chain applies the render scale itself, so the host keeps the canvas at full size. */
+  internalScaling?: boolean;
 }
 
 type V3 = Node<'vec3'>;
 type V4 = Node<'vec4'>;
+
+/** Bloom and the sun shafts work on about this many texels at any output size (the 1080p look at 4K too). */
+const GLOW_PX = 960 * 540;
+/** Pixel-sized effects (depth-of-field blur, the TAAU motion limit) are tuned at this output height. */
+const REF_HEIGHT = 1080;
+
+/** The nodes whose size follows the render scale or the output size (see fit()). */
+interface Sized {
+  scene: PassNode;
+  beauty: RTTNode | null;
+  ao: ReturnType<typeof ao> | null;
+  taa: ReturnType<typeof taau> | null;
+  bloom: ReturnType<typeof bloom> | null;
+  shafts: RTTNode[];
+}
 
 export class Post implements Tickable {
   readonly pipeline: THREE.RenderPipeline;
@@ -68,6 +94,10 @@ export class Post implements Tickable {
   private readonly sunUV = uniform(new THREE.Vector2(0.5, 0.5));
   private readonly shafts = uniform(0);
   private readonly bloomStrength = uniform(0.22);
+  /** RCAS strength in stops (lower is sharper): gentle at full resolution, firmer as the render scale drops. */
+  private readonly sharpness = uniform(1.2);
+  private sized: Sized | null = null;
+  private fitted = { scale: -1, w: 0, h: 0 };
 
   constructor(host: PostHost) {
     this.host = host;
@@ -76,6 +106,7 @@ export class Post implements Tickable {
     this.pipeline.outputColorTransform = false;
     this.build();
     host.renderFn = () => this.pipeline.render();
+    host.internalScaling = true;
   }
 
   get webgl() {
@@ -119,22 +150,22 @@ export class Post implements Tickable {
     const { scene, camera } = this.host;
     const q = this.quality.post;
     const gl = this.webgl;
-    const useTraa = q.aa === 'traa' && !gl;
+    const useTaa = q.aa === 'traa' && !gl;
     const useAO = q.ao && !gl;
     const useShafts = q.godrays && !gl;
 
     const scenePass = pass(scene, camera);
     this.disposers.push(scenePass);
-    if (useTraa || useAO) {
+    if (useTaa || useAO) {
       const outputs: Record<string, Node> = { output };
       if (useAO) outputs.normal = packNormalToRGB(normalView);
-      if (useTraa) outputs.velocity = velocity;
+      if (useTaa) outputs.velocity = velocity;
       // see-through effects write alpha 0 here (shared.keepGBuffer): blend so they leave the opaque surface's data
       const targets = mrt(outputs);
       if (useAO) targets.setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending));
       scenePass.setMRT(targets);
       if (useAO) scenePass.getTexture('normal').type = THREE.UnsignedByteType;
-      if (useTraa) {
+      if (useTaa) {
         const v = scenePass.getTexture('velocity');
         v.type = THREE.HalfFloatType;
         v.format = THREE.RGFormat;
@@ -142,6 +173,7 @@ export class Post implements Tickable {
     }
     const depth = scenePass.getTextureNode('depth');
     let color: V4 = scenePass.getTextureNode('output') as unknown as V4;
+    const sized: Sized = { scene: scenePass, beauty: null, ao: null, taa: null, bloom: null, shafts: [] };
 
     if (useAO) {
       const normalTex = scenePass.getTextureNode('normal');
@@ -151,22 +183,34 @@ export class Post implements Tickable {
       aoPass.radius.value = 0.6;
       aoPass.thickness.value = 1.2;
       aoPass.samples.value = 12;
-      aoPass.useTemporalFiltering = useTraa;
+      aoPass.useTemporalFiltering = useTaa;
       this.disposers.push(aoPass);
+      sized.ao = aoPass;
       const occ = aoPass.getTextureNode().sample(screenUV).r;
       color = vec4(color.rgb.mul(mix(float(1), occ, 0.85)), color.a);
+      if (useTaa) {
+        // TAAU reads its input texel by texel at the scene's resolution, so the shaded colour gets a target of that size.
+        const lit = rtt(color);
+        this.disposers.push(lit);
+        sized.beauty = lit;
+        color = lit as unknown as V4;
+      }
     }
-    if (useTraa) {
-      const t = traa(color, depth, scenePass.getTextureNode('velocity'), camera);
+    if (useTaa) {
+      const t = taau(color as unknown as RTTNode, depth, scenePass.getTextureNode('velocity'), camera);
       this.disposers.push(t);
+      sized.taa = t;
       color = t as unknown as V4;
     }
 
     let hdr: V3 = color.rgb;
     if (q.bloom) {
-      const b = bloom(color, 0.22, 0.55, 0.9);
+      // A half-size copy (an exact 2x2 average) first: at 4K the bloom reads it at a quarter size without skipping texels.
+      const half = rtt(color, null, null, { resolutionScale: 0.5 });
+      const b = bloom(half as unknown as V4, 0.22, 0.55, 0.9);
       b.strength = this.bloomStrength;
-      this.disposers.push(b);
+      this.disposers.push(half, b);
+      sized.bloom = b;
       hdr = hdr.add(b.rgb);
     }
     if (useShafts) {
@@ -181,6 +225,7 @@ export class Post implements Tickable {
       const maskTex = rtt(mask, null, null, { resolutionScale: 0.5 });
       const rays = rtt(radialBlur(maskTex, { center: sunUV, weight: float(0.9), decay: float(0.94), count: int(24), exposure: float(1.2) }), null, null, { resolutionScale: 0.5 });
       this.disposers.push(maskTex, rays);
+      sized.shafts.push(maskTex, rays);
       hdr = hdr.add(rays.sample(screenUV).rgb.mul(this.shafts));
     }
     const plain = this.finish(hdr);
@@ -191,8 +236,39 @@ export class Post implements Tickable {
       focused = this.finish((d as unknown as V4).rgb);
     }
     this.built = { plain, focused };
+    this.sized = sized;
+    this.fitted.scale = -1;
+    this.fit();
     if (!q.dof) this.focusOn = false;
     this.selectOutput();
+  }
+
+  /**
+   * Sizes everything to the render scale and the output: the scene pass and the AO on it follow the scale, the rest keeps
+   * its look in screen terms. Only what changed is touched, and a resize happens inside the nodes on the next frame.
+   */
+  private fit() {
+    const sz = this.sized;
+    if (!sz) return;
+    const scale = this.host.renderScale ?? 1;
+    const buf = this.host.renderer.getDrawingBufferSize(_size);
+    const f = this.fitted;
+    if (scale === f.scale && buf.x === f.w && buf.y === f.h) return;
+    f.scale = scale;
+    f.w = buf.x;
+    f.h = buf.y;
+    sz.scene.setResolutionScale(scale);
+    sz.beauty?.setResolutionScale(scale);
+    if (sz.ao) sz.ao.resolutionScale = 0.5 * scale;
+    const px = Math.max(1, buf.x * buf.y);
+    const glow = Math.min(0.5, Math.max(0.125, Math.sqrt(GLOW_PX / px)));
+    sz.bloom?.setResolutionScale(glow);
+    for (const r of sz.shafts) r.setResolutionScale(glow);
+    const k = Math.min(buf.x, buf.y) / REF_HEIGHT;
+    if (sz.taa) sz.taa.maxVelocityLength = 128 * Math.max(0.5, k * scale);
+    this.bokeh.value = 4 * k;
+    // a lower render scale leaves a softer picture behind: sharpen harder, up to FSR's recommended 0.2 stops
+    this.sharpness.value = lerp(1.2, 0.2, Math.min(1, Math.max(0, (1 - scale) / 0.5)));
   }
 
   /** Underwater, grade, tone map, AA and the screen overlays. */
@@ -217,9 +293,12 @@ export class Post implements Tickable {
     })();
     let out: V4 = renderOutput(graded) as unknown as V4;
     if (q.aa === 'fxaa' || (q.aa === 'traa' && this.webgl)) out = fxaa(out) as unknown as V4;
-    const src = out;
+    // Sharpen the display-referred picture (8 bits is what the screen gets anyway), before the grain so that stays soft.
+    const ldr = rtt(out, null, null, { type: THREE.UnsignedByteType });
+    this.disposers.push(ldr);
+    const src = rcas(ldr, this.sharpness, uv());
     return Fn(() => {
-      const c = src.rgb.toVar();
+      const c = src.toVar();
       const uv = screenUV;
       const r = length(uv.sub(0.5).mul(vec2(1.25, 1)));
       c.mulAssign(float(1).sub(smoothstep(0.42, 1.05, r).mul(this.vignette)));
@@ -241,6 +320,7 @@ export class Post implements Tickable {
 
   update(dt: number) {
     if (this.host.quality !== this.quality) this.setQuality();
+    this.fit();
     const k = 1 - Math.exp(-dt * 6);
     this.flashAmt.value *= 1 - Math.min(1, dt * 7);
     this.damageAmt.value = Math.max(0, this.damageAmt.value - dt * 0.9);
@@ -282,3 +362,4 @@ export class Post implements Tickable {
 
 const _v = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _size = new THREE.Vector2();

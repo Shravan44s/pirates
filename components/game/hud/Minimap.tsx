@@ -78,13 +78,19 @@ export function Minimap({ size = 150, range = 900 }: { size?: number; range?: nu
     const ctx = cv.getContext('2d')!;
     let raf = 0;
     let last = 0;
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    cv.width = cv.height = Math.round(size * dpr);
+    let fitted = -1e9;
+    // One backing pixel per screen pixel: the HUD zoom, the display density and moving to another screen all change that
+    // without a React render, so it is checked once a second (up to 4x the CSS size, the map is drawn in its units).
+    const fit = () => {
+      const px = Math.round(Math.max(size, Math.min(size * 4, cv.getBoundingClientRect().width * (devicePixelRatio || 1))));
+      if (cv.width !== px) cv.width = cv.height = px;
+    };
 
     const draw = (t: number) => {
       raf = requestAnimationFrame(draw);
       if (t - last < 66) return; // ~15 fps is plenty for a map
       last = t;
+      if (t - fitted > 1000) { fitted = t; fit(); }
       const s: HudState = hudStore.getState();
       const me = s.markers.find((m) => m.kind === 'player') ?? { x: 0, z: 0 };
       const W = cv.width, k = W / size, c = W / 2, scale = (W / 2) / range;

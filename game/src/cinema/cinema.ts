@@ -40,7 +40,15 @@ export class Cinema {
   /** A cutscene is on screen: ignore gameplay input and menus. */
   get playing() { return this.director.playing; }
 
-  play(what: Shot | Sequence) { return this.director.play(what); }
+  /**
+   * The resolution is held while a cutscene runs: a change in sharpness mid-shot shows, and the dynamic scaler would
+   * read the heavier establishing shots as a reason to drop it for the whole scene. A replacing play keeps the hold.
+   */
+  play(what: Shot | Sequence) {
+    const engine = this.world.engine;
+    engine.holdResolution = true;
+    return this.director.play(what).finally(() => { engine.holdResolution = this.director.playing; });
+  }
   skip() { this.director.skip(); }
   stop() { this.director.stop(); }
 

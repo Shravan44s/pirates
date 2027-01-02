@@ -28,8 +28,10 @@ export class HitFeedback {
   constructor(private scene: THREE.Scene, private camera: THREE.Camera) {
     for (let i = 0; i < POOL; i++) {
       const canvas = document.createElement('canvas');
-      canvas.width = 256; canvas.height = 96;
+      // drawn at twice the 256 x 96 layout: a critical hit stands about 200 px tall on a 4K screen
+      canvas.width = 512; canvas.height = 192;
       const ctx = canvas.getContext('2d')!;
+      ctx.scale(2, 2);
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false });

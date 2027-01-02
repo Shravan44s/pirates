@@ -21,6 +21,7 @@ import { STORY, available, chapterOf, contracts, type OpDef } from './operations
 import { RULES } from './cloud-rules';
 import { newProgress, parseProgress, type Progress } from './state';
 import { Rng, clamp } from '../core/math';
+import { isResolutionChoice } from '../core/resolution';
 
 export interface World {
   engine: Engine;
@@ -1019,7 +1020,7 @@ export class Game implements Tickable {
       timeOfDay: env.timeOfDay,
       weather: env.weather,
       notoriety: naval.notoriety,
-      stats: { fps: Math.round(engine.stats.fps), backend: engine.stats.backend, tier: engine.quality.tier },
+      stats: { fps: Math.round(engine.stats.fps), backend: engine.stats.backend, tier: engine.quality.tier, width: engine.stats.width, height: engine.stats.height, scale: engine.renderScale },
       captain: this.captainCard(),
     });
 
@@ -1196,6 +1197,7 @@ export class Game implements Tickable {
       if (k === 'master' || k === 'music' || k === 'sfx') audio.setVolume(k, Number(v));
       if (k === 'mouseSens' || k === 'touchSens') engine.input.sensitivity = Number(v);
       if (k === 'invertY') engine.input.invertY = !!v;
+      if (k === 'resolution' && isResolutionChoice(v)) engine.setResolution(v);
     }
   }
 
